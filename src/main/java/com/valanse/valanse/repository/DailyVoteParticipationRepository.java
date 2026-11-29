@@ -2,6 +2,8 @@ package com.valanse.valanse.repository;
 
 import com.valanse.valanse.domain.DailyVoteParticipation;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -19,4 +21,13 @@ public interface DailyVoteParticipationRepository extends JpaRepository<DailyVot
     List<DailyVoteParticipation> findByVoteDateAndVoteId(LocalDate voteDate, Long voteId);
 
     long countByVoteDateAndVoteIdAndCurrentOptionId(LocalDate voteDate, Long voteId, Long currentOptionId);
+
+    @Query("select distinct p.voteDate from DailyVoteParticipation p "
+            + "where p.member.id = :memberId and p.voteDate between :from and :to "
+            + "order by p.voteDate desc")
+    List<LocalDate> findDistinctVoteDatesBetween(@Param("memberId") Long memberId,
+                                                 @Param("from") LocalDate from,
+                                                 @Param("to") LocalDate to);
+
+    long countByVoteDateAndMember_Id(LocalDate voteDate, Long memberId);
 }
