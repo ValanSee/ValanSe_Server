@@ -53,12 +53,12 @@ class AttendanceControllerTest {
     }
 
     @Test
-    @DisplayName("비로그인은_401_또는_403")
-    void 비로그인은_401_또는_403() throws Exception {
+    @DisplayName("비로그인은_401")
+    void 비로그인은_401() throws Exception {
         mockMvc.perform(get("/attendance/me"))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/attendance"))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
