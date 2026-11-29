@@ -78,6 +78,12 @@ class DailyVoteStreakServiceTest {
                 .thenReturn(dates);
     }
 
+    /** status() 는 표시용 400일 창으로 읽는다. */
+    private void stubStatusHistory(List<LocalDate> dates) {
+        when(participationRepository.findDistinctVoteDatesBetween(MEMBER_ID, TODAY.minusDays(400), TODAY))
+                .thenReturn(dates);
+    }
+
     private static Title title(long id, String code, String name) {
         return Title.builder().id(id).code(code).name(name).build();
     }
@@ -192,7 +198,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 오늘 참여해 3일 연속이면 다음은 7일 단계와 칭호 이름이다")
     void 현황_다음단계는_7일과_칭호이름() {
-        stubHistory(streakOf(3, TODAY));
+        stubStatusHistory(streakOf(3, TODAY));
         when(titleRepository.findByCode("STREAK_DAILY_VOTE_7"))
                 .thenReturn(Optional.of(title(70L, "STREAK_DAILY_VOTE_7", "꾸준한 밸런서")));
         List<StreakRewardItem> now = List.of(new StreakRewardItem("DAILY_VOTE_3", 5, null));
@@ -208,7 +214,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 오늘 아직 안 했으면 어제까지 연속으로 세고 다음은 3일 단계다")
     void 현황_오늘_미참여면_어제까지_센다() {
-        stubHistory(streakOf(2, TODAY.minusDays(1)));
+        stubStatusHistory(streakOf(2, TODAY.minusDays(1)));
 
         DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
 
@@ -222,14 +228,25 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 30일 칭호가 시드에 없으면 titleName 은 null 이고, 30일 이후엔 다음 단계가 없다")
     void 현황_30일_이후는_next_null() {
-        stubHistory(streakOf(10, TODAY));
+        stubStatusHistory(streakOf(10, TODAY));
         when(titleRepository.findByCode("STREAK_DAILY_VOTE_30")).thenReturn(Optional.empty());
         assertThat(service.status(MEMBER_ID, TODAY, List.of()).next())
                 .isEqualTo(new DailyVoteStreak.Next(30, 30, null));
 
-        stubHistory(streakOf(30, TODAY));
+        stubStatusHistory(streakOf(30, TODAY));
         DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
         assertThat(streak.current()).isEqualTo(30);
+        assertThat(streak.next()).isNull();
+    }
+
+    @Test
+    @DisplayName("현황: 표시용 연속 일수는 41일을 넘어도 정확하다")
+    void 표시용_연속일수는_41일을_넘어도_정확하다() {
+        stubStatusHistory(streakOf(45, TODAY));
+
+        DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
+
+        assertThat(streak.current()).isEqualTo(45);
         assertThat(streak.next()).isNull();
     }
 }

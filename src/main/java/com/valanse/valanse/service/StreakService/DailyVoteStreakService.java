@@ -33,6 +33,9 @@ public class DailyVoteStreakService {
     /** 연속 일수 계산을 위해 거슬러 읽는 일수. 가장 긴 보상 단계(30일)보다 넉넉하다. */
     static final int LOOKBACK_DAYS = 40;
 
+    /** 현황 표시용 연속 일수를 읽는 일수. 30일 이후에도 이어지는 연속을 정확히 보여주기 위해 길게 읽는다. */
+    static final int DISPLAY_LOOKBACK_DAYS = 400;
+
     private static final List<Step> STEPS = List.of(
             new Step(3, StreakRewardKind.DAILY_VOTE_3, PointType.DAILY_STREAK_3, 5, null),
             new Step(7, StreakRewardKind.DAILY_VOTE_7, PointType.DAILY_STREAK_7, 10, "STREAK_DAILY_VOTE_7"),
@@ -52,7 +55,7 @@ public class DailyVoteStreakService {
      */
     @Transactional
     public List<StreakRewardItem> onFirstParticipation(Member member, LocalDate date) {
-        int streak = streakCalculator.streakEndingAt(loadHistory(member.getId(), date), date);
+        int streak = streakCalculator.streakEndingAt(loadHistory(member.getId(), date, LOOKBACK_DAYS), date);
         Optional<Step> reached = STEPS.stream().filter(s -> s.day() == streak).findFirst();
         if (reached.isEmpty()) {
             return List.of();
@@ -85,7 +88,7 @@ public class DailyVoteStreakService {
      * 기준일의 연속 현황입니다. 기준일에 참여했으면 기준일부터, 아니면 전날부터 거꾸로 셉니다. 30일 이후엔 다음 단계가 없습니다.
      */
     public DailyVoteStreak status(Long memberId, LocalDate today, List<StreakRewardItem> rewardedNow) {
-        List<LocalDate> history = loadHistory(memberId, today);
+        List<LocalDate> history = loadHistory(memberId, today, DISPLAY_LOOKBACK_DAYS);
         int current = streakCalculator.currentStreak(history, today);
         DailyVoteStreak.Next next = STEPS.stream()
                 .filter(s -> s.day() > current)
@@ -95,8 +98,8 @@ public class DailyVoteStreakService {
         return new DailyVoteStreak(current, history.contains(today), next, rewardedNow);
     }
 
-    private List<LocalDate> loadHistory(Long memberId, LocalDate date) {
-        return participationRepository.findDistinctVoteDatesBetween(memberId, date.minusDays(LOOKBACK_DAYS), date);
+    private List<LocalDate> loadHistory(Long memberId, LocalDate date, int lookbackDays) {
+        return participationRepository.findDistinctVoteDatesBetween(memberId, date.minusDays(lookbackDays), date);
     }
 
     private String titleName(String code) {
