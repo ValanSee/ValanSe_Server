@@ -307,6 +307,71 @@ class PointServiceImplTest {
         assertDailyPointGiven(PointType.DAILY_TIE, 10L);
     }
 
+    @Test
+    @DisplayName("출석 포인트는 1점 지급된다")
+    void 출석은_1포인트() {
+        assertDailyPointGiven(PointType.ATTENDANCE, 1L);
+    }
+
+    @Test
+    @DisplayName("출석 7일 보너스 포인트는 5점 지급된다")
+    void 출석_7일_보너스는_5포인트() {
+        assertDailyPointGiven(PointType.ATTENDANCE_WEEK, 5L);
+    }
+
+    @Test
+    @DisplayName("출석 한 달 개근 포인트는 20점 지급된다")
+    void 출석_한달_개근은_20포인트() {
+        assertDailyPointGiven(PointType.ATTENDANCE_MONTH, 20L);
+    }
+
+    @Test
+    @DisplayName("오늘의 밸런스 3일 연속 포인트는 5점 지급된다")
+    void DAILY_STREAK_3은_5포인트() {
+        assertDailyPointGiven(PointType.DAILY_STREAK_3, 5L);
+    }
+
+    @Test
+    @DisplayName("오늘의 밸런스 7일 연속 포인트는 10점 지급된다")
+    void DAILY_STREAK_7은_10포인트() {
+        assertDailyPointGiven(PointType.DAILY_STREAK_7, 10L);
+    }
+
+    @Test
+    @DisplayName("오늘의 밸런스 30일 연속 포인트는 30점 지급된다")
+    void DAILY_STREAK_30은_30포인트() {
+        assertDailyPointGiven(PointType.DAILY_STREAK_30, 30L);
+    }
+
+    @Test
+    @DisplayName("출석·연속 참여 포인트 유형의 설명 문구")
+    void 출석_연속참여_유형_설명() {
+        Long memberId = 1L;
+        Member member = Member.builder().id(memberId).build();
+        List<PointHistory> histories = Arrays.asList(
+            PointHistory.builder().id(1L).member(member).amount(1L).type(PointType.ATTENDANCE).build(),
+            PointHistory.builder().id(2L).member(member).amount(5L).type(PointType.ATTENDANCE_WEEK).build(),
+            PointHistory.builder().id(3L).member(member).amount(20L).type(PointType.ATTENDANCE_MONTH).build(),
+            PointHistory.builder().id(4L).member(member).amount(5L).type(PointType.DAILY_STREAK_3).build(),
+            PointHistory.builder().id(5L).member(member).amount(10L).type(PointType.DAILY_STREAK_7).build(),
+            PointHistory.builder().id(6L).member(member).amount(30L).type(PointType.DAILY_STREAK_30).build()
+        );
+        when(memberRepository.findByIdAndDeletedAtIsNull(memberId)).thenReturn(Optional.of(member));
+        when(pointHistoryRepository.findByMemberIdOrderByCreatedAtDescIdDesc(memberId, PageRequest.of(0, 10)))
+            .thenReturn(new SliceImpl<>(histories, PageRequest.of(0, 10), false));
+        when(pointHistoryRepository.findByMemberId(memberId)).thenReturn(histories);
+
+        List<PointHistoryResponse.PointHistoryItem> items =
+            pointService.getPointHistory(memberId, PageRequest.of(0, 10)).pointHistory();
+
+        assertThat(items.get(0).typeDescription()).isEqualTo("출석");
+        assertThat(items.get(1).typeDescription()).isEqualTo("출석 7일 보너스");
+        assertThat(items.get(2).typeDescription()).isEqualTo("출석 한 달 개근");
+        assertThat(items.get(3).typeDescription()).isEqualTo("오늘의 밸런스 3일 연속");
+        assertThat(items.get(4).typeDescription()).isEqualTo("오늘의 밸런스 7일 연속");
+        assertThat(items.get(5).typeDescription()).isEqualTo("오늘의 밸런스 30일 연속");
+    }
+
     private void assertDailyPointGiven(PointType type, long expectedAmount) {
         // Given
         Long memberId = 4L;
