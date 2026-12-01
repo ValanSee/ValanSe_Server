@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -18,6 +19,15 @@ import java.util.Optional;
  * 주간 콘텐츠 시드 실행 계획 행을 조회하고 선점하는 리포지토리 코드입니다.
  * 선점은 JPA 변경 감지가 아니라 조건부 UPDATE 로 수행해, 여러 인스턴스가 같은 행을 집으려 할 때
  * 먼저 커밋한 쪽만 1행을 갱신하도록 합니다.
+ *
+ * <p><b>상태 전이 메서드마다 {@code @Transactional}(REQUIRED) 을 붙이는 이유</b>: 디스패처는 자신에게
+ * 트랜잭션 경계를 두지 않습니다 — 경계를 두면 AI 생성 시간 동안 DB 트랜잭션이 열린 채 남습니다(D4 [HARD]).
+ * 그래서 디스패처가 호출할 때는 열린 트랜잭션이 없고, {@code @Modifying} 쿼리는 그 상태에서
+ * {@code TransactionRequiredException} 으로 실패합니다. REQUIRED 를 걸면 전이 1건이 그 자리에서
+ * 열고 닫히는 한 문장 너비의 트랜잭션이 되고(선점이 생성 시작 전에 커밋돼야 다른 인스턴스에게 보입니다),
+ * 반대로 호출자가 이미 트랜잭션을 들고 있으면(계획 생성기의 취소, 저장 트랜잭션의 완료 전이) 그 트랜잭션에
+ * 참여해 원자성이 유지됩니다. 특히 {@link #completeClaimed} 는 콘텐츠 저장과 같은 트랜잭션이어야 하므로
+ * 독립 트랜잭션(REQUIRES_NEW)으로 바꾸면 안 됩니다.
  */
 public interface ContentSeedExecutionRepository extends JpaRepository<ContentSeedExecution, Long> {
 
@@ -43,6 +53,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
     /**
      * 신규 선점(PENDING → RUNNING). 영향 행이 1이면 이 인스턴스가 선점에 성공한 것입니다.
      */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution
@@ -65,6 +76,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
      *
      * @param claimedBefore 이 시각 이전에 선점된 행만 재선점 대상(= now - 타임아웃)
      */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution
@@ -87,6 +99,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
      * 재선점으로 토큰이 바뀐 행(옛 토큰)과 취소된 행(RUNNING 아님)을 모두 거부합니다.
      * 영향 행이 0이면 호출자가 저장 트랜잭션 전체를 롤백해야 합니다 — 그래야 늦게 돌아온 작업자의 콘텐츠가 영속되지 않습니다.
      */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution
@@ -106,6 +119,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
      * 만료 주차 행 취소. 취소하면서 {@code claim_token} 을 재발급해, 그 행을 선점한 채 돌아온 작업자의 저장을 거부합니다.
      * {@code status IN ('PENDING','RUNNING')} 조건부이므로 계획 생성기와 디스패처가 같은 행을 중복 취소해도 영향 행 0으로 무해합니다.
      */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution
@@ -120,6 +134,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
      * 실패한 행의 재시도 예약. 그 자리에서 대기하지 않고 상태를 PENDING 으로 되돌려 다음 틱이 자연스럽게 다시 집게 합니다.
      * 토큰을 비워 두므로 실패한 시도가 뒤늦게 완료 전이를 시도해도 거부됩니다.
      */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution
@@ -132,6 +147,7 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
     int scheduleRetry(@Param("id") Long id, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
 
     /** 재시도 예산(최초 1 + 재시도 2 = 3회)을 소진한 행을 최종 실패로 종료합니다. */
+    @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE content_seed_execution

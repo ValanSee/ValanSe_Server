@@ -114,9 +114,60 @@ plan_audit_iter1_fixes: critical 5 (취소 행 토큰 되살림 가드 / #351 Lo
   - 주간 요약의 Discord **임베드 렌더 결과**(payload 모양)는 단정하지 않았다. 리스너가 클라이언트에 이벤트를 넘기는 것과 실패 비전파까지만 검증했다.
   - **전체 스위트의 간헐 실패(기존 취약성, M3 범위 밖 — M6 후보)**: 같은 트리에서 `./gradlew test` 를 2회 돌려 1회는 `670 tests completed, 40 failed`, 1회는 `failures=0` 을 관측했다. 실패한 5개 클래스(`ConcurrencyIntegrityTest` 10, `ContentSeedCandidateQueryServiceTest` 17, `ContentSeedAutomaticPersistenceTest` 6, `ContentSeedPersistenceServiceTest` 4, `AnalyticsServiceImplTest` 3)는 **전부 M3 가 손대지 않은 기존 클래스**이며, 실패 메시지도 전부 `delete from member` 의 FK 위반(`MEMBER_PROFILE` / `DAILY_VOTE_PARTICIPATION` / `POINT_HISTORY`)과 `MemberProfile#83` 낙관적 락 충돌 — 즉 **member 정리(cleanup) 경로**이고, M3 가 쓰는 행은 `content_seed_execution` 뿐이라 로직 교차점이 없다. 구조적 원인은 `application-test.yml` 의 `jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1` 로 **JVM 전체가 H2 인스턴스 1개를 모든 Spring 컨텍스트와 공유**하는데 정리는 클래스별 `deleteAllInBatch()` 순서에 의존하는 점이다. 이 취약성은 선행 사례가 있다 — 커밋 `5a9582f`("전체 테스트 스위트 회귀 2건 수정", 539개 중 3개 플래키로 실측)가 같은 `ConcurrencyIntegrityTest` 에서 같은 성질의 플래키를 이미 한 번 완화했다. 다만 M3 가 통합 테스트 2종의 `@MockBean` 구성을 바꿨고(오케스트레이터 → 계획 생성기) 이는 Spring **컨텍스트 캐시 키**를 바꿔 컨텍스트 생성 순서에 영향을 주므로, 잠재 결함을 **드러낼** 수는 있다(원인 제공은 아님). 근본 수정(테스트별 DB 격리 또는 정리 순서 보강)은 범위·리스크상 M3 에서 손대지 않았다 — 통합·회귀 밀스톤 M6 후보로 남긴다.
 
+### M6 — 통합 · 복구 · 회귀 테스트
+
+> 이 밀스톤은 **생산 코드를 추가하지 않는 것이 기본값**이었다. 다만 첫 실행에서 디스패처 경로의 실제 결함 1건이 드러나 최소 수정을 했다(아래 "발견된 결함" 참조) — 테스트를 완화해 통과시키지 않았다.
+
+| 항목 | Status | 검증 명령 | 관측 출력 |
+|------|--------|-----------|-----------|
+| AC-003 통합 — 재기동 시 재추첨 없음 (DB 왕복) | PASS | `./gradlew test --tests '...ContentSeedWeekLifecycleIntegrationTest'` | `tests=4 failures=0 errors=0` — `plan_OnRestart_DoesNotRedrawExistingWeek` 가 20행의 `(id → scheduled_at\|bot_member_id)` 지문을 재기동 전후로 비교해 동일, `count()==20` |
+| AC-009 (a) 통합 — 밀린 20건이 한 틱에 1건씩 | PASS | 위와 같음 | `dispatcher_ProcessesOverdueRowsOneAtATimeAcrossSuccessiveTicks` — 3틱 → 집힌 id 3건(중복 없음), `RUNNING=3` / `PENDING=17` |
+| AC-007 통합 — 주 전환 취소 + 토큰 재발급 | PASS | 위와 같음 | `plan_OnWeekRollover_CancelsLastWeekIncompleteRowsWithReissuedToken` — PENDING·RUNNING 두 행 모두 `CANCELLED` + 토큰이 원본과 상이, COMPLETED 행은 불변 |
+| AC-007 통합 — 취소 후 옛 토큰 저장 거부 | PASS | 위와 같음 | `completeBotPost_AfterWeekRolloverCancel_RejectsOldTokenAndPersistsNothing` — `ContentSeedClaimRejectedException`, `voteRepository.findAll()` 비어 있음 |
+| AC-009 (e) 통합 — 동시 선점 시 정확히 1건 성공 | PASS | `./gradlew test --tests '...ContentSeedMultiInstanceIntegrationTest'` | `tests=3 failures=0 errors=0` — 두 스레드의 `claimPending` 영향 행이 `(1, 0)`, `attempt_count==1`(패자는 예산을 쓰지 않음) |
+| AC-005 + AC-009 (e) 통합 — 같은 토큰 동시 저장에도 콘텐츠 1건 | PASS | 위와 같음 | `completeBotPost_ConcurrentCompletionsOnSameExecution_PersistsContentExactlyOnce` — 성공 1 / 실패 1, `voteRepository.findAll()` 1건, 실행 행 `COMPLETED` + `result_entity_id`가 승자 id |
+| AC-005 통합 — vote UNIQUE 최후 방어선 (H2) | PASS | 위와 같음 | `voteUniqueConstraint_RejectsSecondStampOfSameExecutionId` — 두 번째 각인에 `DataIntegrityViolationException` |
+| AC-016 — #351 Lost Update 비회귀 (자동 단건 경로) | PASS | `./gradlew test --tests '...ContentSeedLostUpdateNonRegressionTest'` | `tests=2 failures=0 errors=0` — 봇 투표 2건 경합 후 `totalVoteCount==2`, `optionA.voteCount==2`, `MemberVoteOption` 2행, 두 실행 행 모두 `COMPLETED` |
+| AC-016 — 저장 트랜잭션의 첫 읽기가 잠금 조회 | PASS | 위와 같음 | `completeBotInteraction_FirstVoteReadInsideTransactionIsTheLockingRead` — spy 호출 순서에서 Vote 첫 조회 = `findByIdForUpdate`, VoteOption 첫 조회 = `findByVoteIdAndLabelForUpdate` |
+| AC-009 락 분리 — 수동 실행 락 점유 중 디스패처 틱 수행 | PASS | `./gradlew test --tests '...ContentSeedLockSeparationIntegrationTest'` | `tests=1 failures=0 errors=0` — `contentSeedRun` 점유(동일 이름 재획득은 `Optional.empty`) 상태에서 `dispatcher.dispatch()` 가 행을 `RUNNING` 으로 선점, `shedlock` 테이블에 `contentSeedRun`·`contentSeedDispatch` 두 행이 함께 존재 |
+| AC-015 (b) — 수동 REQUIRES_NEW / 자동 REQUIRED 경계 유지 | PASS | `./gradlew test --tests '...ContentSeedManualRunCompatibilityTest'` | `tests=3 failures=0 errors=0` — `saveBotPost`·`saveBotInteraction` = `REQUIRES_NEW`, `completeBotPost`·`completeBotInteraction` = `REQUIRED` |
+| AC-015 (c) — `BotAccountSelector` 에폭 메서드 시그니처·동작 불변 | PASS | 위와 같음 | 두 오버로드 모두 존재(`List` 반환), 같은 주의 월/목 조회 결과 동일, 크기 `min(botsPerRun, 5)` |
+| AC-005 + AC-015 — 수동 실행 결과는 실행 건 id 가 NULL | PASS | 위와 같음 | 수동 저장 3건 모두 `contentSeedExecutionId == null`, `executionRepository.count() == 0`(수동 실행이 계획 행을 만들지 않음 — #368 범위 밖) |
+| AC-015 (a) — 503 / 409 / 202 응답 | PASS (기존 테스트 재실행) | `./gradlew test` | `ContentSeedAdminControllerTest` 8건 + `ContentSeedAdminSchedulerLockIntegrationTest` 2건 전부 PASS — M6 는 이 표면을 중복 단정하지 않고 재실행으로 확인했다 |
+| 전체 스위트 비회귀 (2회 실측) | PASS | `./gradlew test` → `./gradlew cleanTest test` | 1회차 `BUILD SUCCESSFUL in 5m 20s` — `classes=120 tests=723 failures=0 errors=0 skipped=0`; 2회차(`cleanTest` 로 캐시 무효화) `BUILD SUCCESSFUL in 5m 23s` — `classes=120 tests=723 failures=0 errors=0 skipped=0` (M5 기준선 710 → 723, 신규 13건) |
+
+- **발견된 결함 (생산 코드 1건, 최소 수정)** — `ContentSeedExecutionRepository` 의 `@Modifying` 상태 전이 6건에 트랜잭션 경계가 없었다. 디스패처는 자신에게 `@Transactional` 을 두지 않으므로(두면 AI 생성 시간 동안 트랜잭션이 열린 채 남는다 — D4 [HARD]) 호출 시점에 열린 트랜잭션이 없고, 첫 조건부 UPDATE 가 그대로 실패한다. 즉 **예약 건이 하나라도 있는 모든 디스패처 틱이 실패**하는 상태였다 — 자동 디스패치 경로 전체가 동작하지 않았다. M2 의 `ContentSeedDispatcherTest` 는 리포지토리를 목으로 대체하므로 이 결함을 볼 수 없었다.
+  - RED (수정 전, 실제 리포지토리로 교체한 첫 실행):
+    ```
+    13 tests completed, 3 failed
+    ContentSeedLockSeparationIntegrationTest > 수동 실행 락을 점유한 동안에도 디스패처 틱이 돌아 밀린 건을 처리한다 (AC-009 락 분리) FAILED
+        org.springframework.dao.InvalidDataAccessApiUsageException: No EntityManager with actual transaction available
+        for current thread - cannot reliably process 'flush' call
+        at jdk.proxy3.$Proxy238.claimPending(Unknown Source)
+        at ContentSeedDispatcher.claimNext(ContentSeedDispatcher.java:99)
+        at ContentSeedDispatcher.dispatchOnce(ContentSeedDispatcher.java:71)
+        Caused by: jakarta.persistence.TransactionRequiredException
+    ContentSeedWeekLifecycleIntegrationTest > 밀린 건이 20건이어도 디스패처는 한 틱에 1건씩만 집는다 (AC-009 a 통합) FAILED
+        (동일 예외, ContentSeedDispatcher.claimNext:99)
+    ContentSeedManualRunCompatibilityTest > [HARD] 수동 배치 진입점은 REQUIRES_NEW … FAILED
+        java.lang.AssertionError: ContentSeedPersistenceService 에 saveBotPost 메서드가 없습니다.
+        (테스트 측 리플렉션 버그 — getDeclaredMethod 를 인자 타입 없이 호출)
+    ```
+  - 수정: 6개 전이 메서드에 `@Transactional`(기본 REQUIRED)을 붙였다. 전이 1건이 한 문장 너비의 트랜잭션으로 그 자리에서 열리고 닫히므로 **선점이 생성 시작 전에 커밋되어** 다른 인스턴스에게 보이고, 호출자가 이미 트랜잭션을 들고 있으면(계획 생성기의 취소, 저장 트랜잭션의 `completeClaimed`) 그 트랜잭션에 참여해 원자성이 유지된다. `dispatchOnce` 에 경계를 두는 쪽은 D4 [HARD] 위반이라 택하지 않았고, `completeClaimed` 를 `REQUIRES_NEW` 로 바꾸면 AC-008 양방향 원자성이 깨지므로 REQUIRED 를 유지했다.
+  - GREEN (수정 후): 신규 5개 클래스 13건 전부 PASS (`4 / 3 / 2 / 1 / 3`), 전체 스위트 `723 tests failures=0`.
+- 설계 메모 — 두 방어선의 역할 분담: 선점 토큰 가드(M2)는 "토큰이 달라진" 경합(재선점·취소)을 거르고, **같은 토큰을 든 두 작업자**는 토큰으로 구별할 수 없으므로 그 중복 저장을 막는 것은 DB UNIQUE 제약(M1)이다. `completeBotPost_ConcurrentCompletionsOnSameExecution…` 의 패자는 스레드 순서에 따라 UNIQUE 위반 또는 완료 전이 가드 중 어느 쪽에 먼저 닿을지 달라지므로 두 예외를 모두 허용하되, "콘텐츠 1건" 불변식은 단정한다.
+- 설계 메모 — 잠금 조회 순서를 구조로 못 박은 이유: 잠금 없는 선행 조회가 끼어들면 옛 카운트가 영속성 컨텍스트에 캐시되어 이후 `findByIdForUpdate` 가 DB 락만 잡은 채 캐시된 엔티티를 돌려주고, 락을 기다린 뒤에도 Lost Update 가 남는다. 이 결함은 스레드 타이밍에 따라 카운트 단정에서 **간헐적으로만** 드러나므로 호출 순서로 따로 단정했다.
+- 미검증(Gap):
+  - **테스트 서버 수동 확인 1건 (acceptance.md Definition of Done 마지막 항목)** — "주간 계획 생성 → 디스패처 1건 처리 → 중복 방지"를 실제 Claude API 키가 있는 스테이징에서 1회 이상 사람이 확인하는 항목이다. 자동화 대상이 아니며(실 서버·실 API 호출 필요) 머지 후 운영자 작업으로 남는다. **특히 위에서 수정한 디스패처 트랜잭션 결함은 이 수동 확인이 반드시 통과해야 하는 지점이다** — 통합 테스트는 H2 위에서 통과했지만 MySQL 운영 환경의 동작은 측정하지 않았다.
+  - 실 Claude API 호출은 어떤 M6 테스트도 하지 않는다 — 생성 단계는 전부 스텁·목으로 대체했다. 검증 대상은 선점·트랜잭션·락 회계다.
+  - `@Scheduled` cron 의 실제 시각 발화(월 04:00 / 1분 간격)는 측정하지 않았다. 락 분리 테스트는 cron 을 먼 미래로 바꿔 자동 발화를 끄고 `dispatch()` 를 직접 호출했다.
+  - 다중 인스턴스 경합은 **같은 JVM 의 두 스레드**로 재현했다 — 실제 복수 프로세스/복수 노드 경합은 측정하지 않았다. 조건부 UPDATE 의 영향 행 수 판정은 DB 수준 성질이므로 스레드 재현으로 충분하다고 보았으나, 프로세스 간 ShedLock 동작까지 포함한 검증은 범위 밖이다.
+  - **M4·M5 의 §E.2 실행 증거가 비어 있다** — 커밋 `cfe5550`(M4)·`da645a4`(M5)는 §E.2 에 증거 표를 남기지 않았다. M6 이 그 증거를 대신 작성하면 관측하지 않은 실행을 귀속하는 것이 되므로 채우지 않았다. sync 단계에서 해당 밀스톤 담당이 보완하거나, 비어 있는 상태를 명시적 Gap 으로 받아들일지 결정이 필요하다.
+  - M3 가 §E.2 에 남긴 **전체 스위트 간헐 실패**(공유 H2 인스턴스 + 클래스별 `deleteAllInBatch()` 정리 순서 의존)는 M6 에서도 근본 수정하지 않았다 — 테스트 DB 격리 구조를 바꾸는 작업이고, M6 의 통합·회귀 범위를 넘는다. **M6 의 2회 실측에서는 그 간헐 실패가 재현되지 않았다**(1회차·2회차 모두 `723 tests failures=0`). M3 가 지목한 5개 클래스(`ConcurrencyIntegrityTest`, `ContentSeedCandidateQueryServiceTest`, `ContentSeedAutomaticPersistenceTest`, `ContentSeedPersistenceServiceTest`, `AnalyticsServiceImplTest`) 모두 두 번 다 그린이었다. 다만 **2회 그린이 취약성의 부재를 증명하지는 않는다** — 실패가 간헐적이라는 성질 자체가 성공 관측으로 반박되지 않으므로, 이 항목은 "재현되지 않음"으로만 기록하고 해소로 보지 않는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_ — M1·M2·M3 완료, M4~M6 잔여. 이 신호는 run-phase 전체(M6 포함)가 끝난 뒤 채운다.
+_<pending run-phase>_ — M1~M6 구현 완료. 이 신호는 run-phase 커밋 SHA 확정 후 채운다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
