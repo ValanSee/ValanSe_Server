@@ -16,7 +16,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * V19__add_attendance_and_streak_reward.sql 의 컬럼명과 JPA 매핑의 물리 컬럼명이 일치하는지 검증한다 (Docker 불필요).
+ * V20__add_attendance_and_streak_reward.sql 의 컬럼명과 JPA 매핑의 물리 컬럼명이 일치하는지 검증한다 (Docker 불필요).
  */
 @SpringBootTest
 @ActiveProfiles("test")
