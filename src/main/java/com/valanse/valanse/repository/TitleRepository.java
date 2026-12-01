@@ -21,6 +21,8 @@ public interface TitleRepository extends JpaRepository<Title, Long> {
             TitleAcquisitionType acquisitionType
     );
 
+    Optional<Title> findByCode(String code);
+
     boolean existsByCode(String code);
 
     boolean existsByCodeAndIdNot(String code, Long id);

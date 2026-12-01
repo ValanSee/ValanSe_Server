@@ -47,6 +47,12 @@ public class PointServiceImpl implements PointService {
     private static final long DAILY_VOTE_POINT = 3L;
     private static final long DAILY_WIN_POINT = 5L;
     private static final long DAILY_TIE_POINT = 10L;
+    private static final long ATTENDANCE_POINT = 1L;
+    private static final long ATTENDANCE_WEEK_POINT = 5L;
+    private static final long ATTENDANCE_MONTH_POINT = 20L;
+    private static final long DAILY_STREAK_3_POINT = 5L;
+    private static final long DAILY_STREAK_7_POINT = 10L;
+    private static final long DAILY_STREAK_30_POINT = 30L;
 
     // 댓글 포인트 일일 최대 획득 횟수
     private static final long COMMENT_DAILY_LIMIT = 3L;
@@ -87,6 +93,12 @@ public class PointServiceImpl implements PointService {
             case DAILY_VOTE -> DAILY_VOTE_POINT;
             case DAILY_WIN -> DAILY_WIN_POINT;
             case DAILY_TIE -> DAILY_TIE_POINT;
+            case ATTENDANCE -> ATTENDANCE_POINT;
+            case ATTENDANCE_WEEK -> ATTENDANCE_WEEK_POINT;
+            case ATTENDANCE_MONTH -> ATTENDANCE_MONTH_POINT;
+            case DAILY_STREAK_3 -> DAILY_STREAK_3_POINT;
+            case DAILY_STREAK_7 -> DAILY_STREAK_7_POINT;
+            case DAILY_STREAK_30 -> DAILY_STREAK_30_POINT;
             case TITLE_PURCHASE -> throw new ApiException(PointErrorMessage.INVALID_REWARD_TYPE.message(), HttpStatus.BAD_REQUEST);
         };
 
@@ -210,6 +222,12 @@ public class PointServiceImpl implements PointService {
             case DAILY_VOTE -> "오늘의 밸런스 참여";
             case DAILY_WIN -> "오늘의 밸런스 승리";
             case DAILY_TIE -> "오늘의 밸런스 무승부";
+            case ATTENDANCE -> "출석";
+            case ATTENDANCE_WEEK -> "출석 7일 보너스";
+            case ATTENDANCE_MONTH -> "출석 한 달 개근";
+            case DAILY_STREAK_3 -> "오늘의 밸런스 3일 연속";
+            case DAILY_STREAK_7 -> "오늘의 밸런스 7일 연속";
+            case DAILY_STREAK_30 -> "오늘의 밸런스 30일 연속";
             case TITLE_PURCHASE -> "칭호 구매";
         };
     }

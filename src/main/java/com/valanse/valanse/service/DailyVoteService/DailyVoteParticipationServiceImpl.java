@@ -7,10 +7,13 @@ import com.valanse.valanse.domain.DailyVoteParticipation;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.PointType;
 import com.valanse.valanse.dto.DailyVote.DailyVoteReward;
+import com.valanse.valanse.dto.DailyVote.DailyVoteStreak;
 import com.valanse.valanse.dto.DailyVote.DailyVoteTally;
+import com.valanse.valanse.dto.DailyVote.ParticipationResult;
 import com.valanse.valanse.repository.DailyVoteParticipationRepository;
 import com.valanse.valanse.repository.DailyVoteRepository;
 import com.valanse.valanse.service.PointService.PointService;
+import com.valanse.valanse.service.StreakService.DailyVoteStreakService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -35,6 +39,7 @@ public class DailyVoteParticipationServiceImpl implements DailyVoteParticipation
     private final DailyVoteParticipationRepository participationRepository;
     private final PointService pointService;
     private final DailyVotePointEligibility pointEligibility;
+    private final DailyVoteStreakService streakService;
     private final Clock clock;
 
     @Override
@@ -52,6 +57,14 @@ public class DailyVoteParticipationServiceImpl implements DailyVoteParticipation
     @Override
     @Transactional
     public DailyVoteReward participate(DailyVote today, Member member, Long chosenOptionId) {
+        return participateWithStreak(today, member, chosenOptionId).reward();
+    }
+
+    @Override
+    @Transactional
+    public ParticipationResult participateWithStreak(DailyVote today, Member member, Long chosenOptionId) {
+        // 연속 보상은 그날 첫 참여 행이 생길 때만 계산하므로 저장 전에 확인한다
+        boolean firstOfDay = participationRepository.countByVoteDateAndMember_Id(today.getVoteDate(), member.getId()) == 0;
         boolean alreadyRewarded = participationRepository
                 .existsByVoteDateAndMember_IdAndParticipationPointGreaterThan(today.getVoteDate(), member.getId(), 0);
         // 봇·탈퇴·프로필 없는 회원은 givePoint 가 지급하지 않거나 예외를 내므로 지급·기록 모두 0으로 남긴다
@@ -74,7 +87,10 @@ public class DailyVoteParticipationServiceImpl implements DailyVoteParticipation
         if (give) {
             pointService.givePoint(member.getId(), PointType.DAILY_VOTE);
         }
-        return new DailyVoteReward(point, alreadyRewarded);
+        List<DailyVoteStreak.StreakRewardItem> streakRewards = firstOfDay
+                ? streakService.onFirstParticipation(member, today.getVoteDate())
+                : List.of();
+        return new ParticipationResult(new DailyVoteReward(point, alreadyRewarded), streakRewards);
     }
 
     @Override
