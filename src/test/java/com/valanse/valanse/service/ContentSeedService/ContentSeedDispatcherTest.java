@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -93,13 +94,31 @@ class ContentSeedDispatcherTest {
         ContentSeedExecution stale = execution(12L, CURRENT_WEEK_START, 1);
         when(repository.findNextPending(NOW)).thenReturn(Optional.empty());
         when(repository.findNextTimedOutRunning(NOW.minusMinutes(5))).thenReturn(Optional.of(stale));
-        when(repository.reclaimTimedOut(eq(12L), anyString(), eq(NOW), eq(NOW.minusMinutes(5)))).thenReturn(1);
+        when(repository.reclaimTimedOut(
+                eq(12L), anyString(), eq(NOW), eq(NOW.minusMinutes(5)), eq(ContentSeedDispatcher.MAX_ATTEMPTS)))
+                .thenReturn(1);
 
         dispatcher.dispatchOnce(NOW);
 
         assertThat(runner.handled).hasSize(1);
         assertThat(runner.handled.get(0).executionId()).isEqualTo(12L);
         assertThat(runner.handled.get(0).claimToken()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("재시도 예산을 소진한 채 타임아웃된 행은 재선점하지 않고 최종 실패로 종료한다 (AC-012)")
+    void dispatchOnce_FailsTimedOutRowThatAlreadyExhaustedAttemptBudget() {
+        ContentSeedExecution exhausted = running(17L, CURRENT_WEEK_START, ContentSeedDispatcher.MAX_ATTEMPTS);
+        when(repository.findNextPending(NOW)).thenReturn(Optional.empty());
+        when(repository.findNextTimedOutRunning(NOW.minusMinutes(5))).thenReturn(Optional.of(exhausted));
+        when(repository.failTimedOutExhausted(
+                17L, NOW.minusMinutes(5), ContentSeedDispatcher.MAX_ATTEMPTS)).thenReturn(1);
+
+        dispatcher.dispatchOnce(NOW);
+
+        verify(repository).failTimedOutExhausted(17L, NOW.minusMinutes(5), ContentSeedDispatcher.MAX_ATTEMPTS);
+        verify(repository, never()).reclaimTimedOut(anyLong(), anyString(), any(), any(), anyInt());
+        assertThat(runner.handled).isEmpty();
     }
 
     @Test
@@ -128,7 +147,7 @@ class ContentSeedDispatcherTest {
         ArgumentCaptor<String> reissued = ArgumentCaptor.forClass(String.class);
         verify(repository).cancel(eq(14L), reissued.capture());
         assertThat(reissued.getValue()).isNotBlank();
-        verify(repository, never()).scheduleRetry(anyLong(), any());
+        verify(repository, never()).scheduleRetry(anyLong(), anyString(), any());
     }
 
     @Test
@@ -137,12 +156,32 @@ class ContentSeedDispatcherTest {
         ContentSeedExecution due = execution(15L, CURRENT_WEEK_START, 0);
         when(repository.findNextPending(NOW)).thenReturn(Optional.of(due));
         when(repository.claimPending(eq(15L), anyString(), eq(NOW))).thenReturn(1);
+        when(repository.scheduleRetry(anyLong(), anyString(), any())).thenReturn(1);
         runner.failure = new IllegalStateException("생성 실패");
 
         dispatcher.dispatchOnce(NOW);
 
-        verify(repository).scheduleRetry(15L, NOW.plus(ContentSeedDispatcher.RETRY_BACKOFF));
-        verify(repository, never()).markFailed(anyLong());
+        verify(repository).scheduleRetry(
+                eq(15L), anyString(), eq(NOW.plus(ContentSeedDispatcher.RETRY_BACKOFF)));
+        verify(repository, never()).markFailed(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("재시도 예약은 이 작업자의 선점 토큰을 함께 넘겨 재선점된 행을 훼손하지 않는다")
+    void dispatchOnce_PassesOwnClaimTokenWhenSchedulingRetry() {
+        ContentSeedExecution due = execution(18L, CURRENT_WEEK_START, 0);
+        ArgumentCaptor<String> issued = ArgumentCaptor.forClass(String.class);
+        when(repository.findNextPending(NOW)).thenReturn(Optional.of(due));
+        when(repository.claimPending(eq(18L), issued.capture(), eq(NOW))).thenReturn(1);
+        when(repository.scheduleRetry(anyLong(), anyString(), any())).thenReturn(1);
+        runner.failure = new IllegalStateException("생성 실패");
+
+        dispatcher.dispatchOnce(NOW);
+
+        // 실패 보고에 쓰인 토큰은 선점 시점에 발급한 그 토큰이어야 한다 - 그래야 그 사이 재선점이
+        // 일어났을 때 토큰 가드가 이 보고를 영향 행 0으로 거부할 수 있다.
+        verify(repository).scheduleRetry(
+                eq(18L), eq(issued.getValue()), eq(NOW.plus(ContentSeedDispatcher.RETRY_BACKOFF)));
     }
 
     @Test
@@ -150,14 +189,32 @@ class ContentSeedDispatcherTest {
     void dispatchOnce_MarksFailedWhenAttemptBudgetExhausted() {
         // 이미 2회 시도한 행 — 이번 선점으로 attempt_count 가 3이 되어 예산이 소진된다.
         ContentSeedExecution lastChance = execution(16L, CURRENT_WEEK_START, 2);
+        ArgumentCaptor<String> issued = ArgumentCaptor.forClass(String.class);
         when(repository.findNextPending(NOW)).thenReturn(Optional.of(lastChance));
-        when(repository.claimPending(eq(16L), anyString(), eq(NOW))).thenReturn(1);
+        when(repository.claimPending(eq(16L), issued.capture(), eq(NOW))).thenReturn(1);
+        when(repository.markFailed(anyLong(), anyString())).thenReturn(1);
         runner.failure = new IllegalStateException("생성 실패");
 
         dispatcher.dispatchOnce(NOW);
 
-        verify(repository).markFailed(16L);
-        verify(repository, never()).scheduleRetry(anyLong(), any());
+        verify(repository).markFailed(16L, issued.getValue());
+        verify(repository, never()).scheduleRetry(anyLong(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("재선점으로 토큰이 무효해져 실패 보고가 거부되면(영향 행 0) 재시도하거나 승격하지 않는다")
+    void dispatchOnce_DiscardsStaleFailureReportWhenClaimAlreadyExpired() {
+        ContentSeedExecution due = execution(19L, CURRENT_WEEK_START, 0);
+        when(repository.findNextPending(NOW)).thenReturn(Optional.of(due));
+        when(repository.claimPending(eq(19L), anyString(), eq(NOW))).thenReturn(1);
+        when(repository.scheduleRetry(anyLong(), anyString(), any())).thenReturn(0);
+        runner.failure = new IllegalStateException("생성 실패");
+
+        dispatcher.dispatchOnce(NOW);
+
+        verify(repository).scheduleRetry(eq(19L), anyString(), any());
+        verify(repository, never()).markFailed(anyLong(), anyString());
+        verify(repository, never()).cancel(anyLong(), anyString());
     }
 
     @Test
@@ -179,6 +236,20 @@ class ContentSeedDispatcherTest {
                 .scheduledAt(NOW.minusHours(1))
                 .botMemberId(99L)
                 .status(ContentSeedExecutionStatus.PENDING)
+                .attemptCount(attemptCount)
+                .build();
+    }
+
+    private ContentSeedExecution running(Long id, LocalDate weekStart, int attemptCount) {
+        return ContentSeedExecution.builder()
+                .id(id)
+                .weekStart(weekStart)
+                .executionType(ContentSeedExecutionType.POST)
+                .scheduledAt(NOW.minusHours(1))
+                .botMemberId(99L)
+                .status(ContentSeedExecutionStatus.RUNNING)
+                .claimToken("stale-token")
+                .claimedAt(NOW.minusMinutes(30))
                 .attemptCount(attemptCount)
                 .build();
     }

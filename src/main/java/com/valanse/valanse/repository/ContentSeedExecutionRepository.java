@@ -74,7 +74,13 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
      * 타임아웃된 RUNNING 행 재선점. 상태는 RUNNING 으로 두고 토큰만 갈아끼워,
      * 옛 토큰을 들고 늦게 돌아온 작업자의 저장이 거부되게 합니다.
      *
+     * <p>{@code attempt_count < :maxAttempts} 가드가 재시도 예산을 재선점 경로에도 적용합니다.
+     * 이 가드가 없으면 작업자가 예외를 던지지 않고 멈춘 경우(응답 없는 AI 호출, 교착, 프로세스 강제 종료)
+     * 재시도 회계가 도는 실패 처리 경로를 아예 거치지 않으므로, 타임아웃마다 무한히 재선점되어
+     * "최초 1회 + 재시도 2회" 예산을 넘깁니다. 이 조건으로 제외된 행은 {@link #failTimedOutExhausted} 가 종료합니다.
+     *
      * @param claimedBefore 이 시각 이전에 선점된 행만 재선점 대상(= now - 타임아웃)
+     * @param maxAttempts   재시도 예산(소진한 행은 재선점하지 않습니다)
      */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -86,12 +92,41 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
              WHERE id = :id
                AND status = 'RUNNING'
                AND claimed_at < :claimedBefore
+               AND attempt_count < :maxAttempts
             """, nativeQuery = true)
     int reclaimTimedOut(
             @Param("id") Long id,
             @Param("claimToken") String claimToken,
             @Param("now") LocalDateTime now,
-            @Param("claimedBefore") LocalDateTime claimedBefore
+            @Param("claimedBefore") LocalDateTime claimedBefore,
+            @Param("maxAttempts") int maxAttempts
+    );
+
+    /**
+     * 재시도 예산을 소진한 채 타임아웃된 RUNNING 행을 최종 실패로 종료합니다.
+     * {@link #reclaimTimedOut} 의 예산 가드가 제외한 행은 아무도 집지 않으므로, 이 전이가 없으면 영구히 RUNNING 으로 남습니다.
+     *
+     * <p>{@link #cancel} 과 같은 이유로 토큰 가드가 필요 없습니다 — 경과 시간과 소진된 예산만으로 판정하는 종료 전이이고,
+     * 옛 토큰을 들고 늦게 돌아온 작업자의 저장은 {@link #completeClaimed} 의 {@code status = 'RUNNING'} 가드가 막습니다.
+     *
+     * @param claimedBefore 이 시각 이전에 선점된 행만 대상(= now - 타임아웃)
+     * @param maxAttempts   재시도 예산(이 횟수에 도달한 행만 종료 대상)
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE content_seed_execution
+               SET status = 'FAILED',
+                   claim_token = NULL
+             WHERE id = :id
+               AND status = 'RUNNING'
+               AND claimed_at < :claimedBefore
+               AND attempt_count >= :maxAttempts
+            """, nativeQuery = true)
+    int failTimedOutExhausted(
+            @Param("id") Long id,
+            @Param("claimedBefore") LocalDateTime claimedBefore,
+            @Param("maxAttempts") int maxAttempts
     );
 
     /**
@@ -133,6 +168,10 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
     /**
      * 실패한 행의 재시도 예약. 그 자리에서 대기하지 않고 상태를 PENDING 으로 되돌려 다음 틱이 자연스럽게 다시 집게 합니다.
      * 토큰을 비워 두므로 실패한 시도가 뒤늦게 완료 전이를 시도해도 거부됩니다.
+     *
+     * <p>토큰 가드가 {@link #completeClaimed} 와 같은 이유로 필요합니다 — 이 행이 재선점되었다면 실패를 보고하는 작업자는
+     * 이미 그 행의 소유자가 아니므로, 상태 가드만으로는 재선점한 작업자의 진행 중인 RUNNING 행을 PENDING 으로 되돌려 버립니다.
+     * 영향 행이 0이면 이 작업자의 뒤늦은 실패 보고는 그대로 폐기합니다(재시도·승격 없음).
      */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -142,11 +181,19 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
                    next_attempt_at = :nextAttemptAt,
                    claim_token = NULL
              WHERE id = :id
+               AND claim_token = :claimToken
                AND status = 'RUNNING'
             """, nativeQuery = true)
-    int scheduleRetry(@Param("id") Long id, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+    int scheduleRetry(
+            @Param("id") Long id,
+            @Param("claimToken") String claimToken,
+            @Param("nextAttemptAt") LocalDateTime nextAttemptAt
+    );
 
-    /** 재시도 예산(최초 1 + 재시도 2 = 3회)을 소진한 행을 최종 실패로 종료합니다. */
+    /**
+     * 재시도 예산(최초 1 + 재시도 2 = 3회)을 소진한 행을 최종 실패로 종료합니다.
+     * {@link #scheduleRetry} 와 같은 이유로 토큰 가드를 함께 걸어, 재선점된 행을 옛 작업자가 FAILED 로 끝내지 못하게 합니다.
+     */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
@@ -154,9 +201,10 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
                SET status = 'FAILED',
                    claim_token = NULL
              WHERE id = :id
+               AND claim_token = :claimToken
                AND status = 'RUNNING'
             """, nativeQuery = true)
-    int markFailed(@Param("id") Long id);
+    int markFailed(@Param("id") Long id, @Param("claimToken") String claimToken);
 
     /**
      * 디스패처의 신규 선점 후보 1건 — 예약 시각이 지나고 재시도 대기도 끝난 PENDING 행 중 가장 오래된 행입니다.

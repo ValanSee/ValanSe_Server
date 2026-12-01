@@ -84,7 +84,7 @@ public class ContentSeedDispatcher {
         try {
             singleItemRunner.run(execution, claimed.claim());
         } catch (Exception e) {
-            handleFailure(execution, claimed.attemptsAfterClaim(), now, e);
+            handleFailure(execution, claimed.claim().claimToken(), claimed.attemptsAfterClaim(), now, e);
         }
     }
 
@@ -106,7 +106,17 @@ public class ContentSeedDispatcher {
         Optional<ContentSeedExecution> timedOut = executionRepository.findNextTimedOutRunning(claimedBefore);
         if (timedOut.isPresent()) {
             ContentSeedExecution candidate = timedOut.get();
-            if (executionRepository.reclaimTimedOut(candidate.getId(), claimToken, now, claimedBefore) == 1) {
+            // 작업자가 예외를 던지지 않고 멈추면 실패 처리 경로를 거치지 않으므로, 재시도 예산 판정을
+            // 재선점 경로에서도 해야 한다. 예산을 소진한 행은 다시 집지 않고 여기서 최종 실패로 끝낸다 -
+            // 그러지 않으면 아무도 집지 않는 RUNNING 행으로 영구히 남는다.
+            if (candidate.getAttemptCount() >= MAX_ATTEMPTS) {
+                if (executionRepository.failTimedOutExhausted(candidate.getId(), claimedBefore, MAX_ATTEMPTS) == 1) {
+                    log.warn("타임아웃된 실행 행이 재시도 예산을 소진해 실패로 종료합니다. id={}, attempts={}",
+                            candidate.getId(), candidate.getAttemptCount());
+                }
+                return null;
+            }
+            if (executionRepository.reclaimTimedOut(candidate.getId(), claimToken, now, claimedBefore, MAX_ATTEMPTS) == 1) {
                 return toClaimed(candidate, claimToken);
             }
         }
@@ -115,16 +125,35 @@ public class ContentSeedDispatcher {
 
     // 실패 시 그 자리에서 대기(sleep)하지 않는다. 예산이 남았으면 상태를 PENDING으로 되돌리고
     // next_attempt_at만 기록해 다음 틱이 자연스럽게 다시 집게 하고, 소진했으면 FAILED로 끝낸다.
+    //
+    // 두 전이 모두 선점 토큰을 함께 넘긴다 - 이 작업자가 생성에 오래 걸려 그 사이 다른 틱이 행을
+    // 재선점했다면, 토큰이 안 맞아 영향 행 0이 되고 그 보고는 폐기된다. 재시도하거나 승격하지 않는다:
+    // 그 행은 이미 다른 작업자의 것이고, 그쪽이 자기 결과를 자기 토큰으로 책임진다.
     private void handleFailure(
-            ContentSeedExecution execution, int attemptsAfterClaim, LocalDateTime now, Exception cause) {
+            ContentSeedExecution execution,
+            String claimToken,
+            int attemptsAfterClaim,
+            LocalDateTime now,
+            Exception cause) {
         if (attemptsAfterClaim >= MAX_ATTEMPTS) {
-            executionRepository.markFailed(execution.getId());
+            if (executionRepository.markFailed(execution.getId(), claimToken) == 0) {
+                logStaleFailureReport(execution, attemptsAfterClaim, cause);
+                return;
+            }
             log.warn("실행 행의 재시도 예산을 소진해 실패로 종료합니다. id={}, attempts={}",
                     execution.getId(), attemptsAfterClaim, cause);
             return;
         }
-        executionRepository.scheduleRetry(execution.getId(), now.plus(RETRY_BACKOFF));
+        if (executionRepository.scheduleRetry(execution.getId(), claimToken, now.plus(RETRY_BACKOFF)) == 0) {
+            logStaleFailureReport(execution, attemptsAfterClaim, cause);
+            return;
+        }
         log.warn("실행 행 처리가 실패해 재시도를 예약했습니다. id={}, attempts={}",
+                execution.getId(), attemptsAfterClaim, cause);
+    }
+
+    private void logStaleFailureReport(ContentSeedExecution execution, int attemptsAfterClaim, Exception cause) {
+        log.info("선점이 이미 만료된 행의 실패 보고라 반영하지 않습니다. id={}, attempts={}",
                 execution.getId(), attemptsAfterClaim, cause);
     }
 

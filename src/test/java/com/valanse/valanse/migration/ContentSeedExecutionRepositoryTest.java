@@ -100,8 +100,8 @@ class ContentSeedExecutionRepositoryTest {
         ContentSeedExecution stale = repository.save(running("old-token", now.minusMinutes(30)));
         ContentSeedExecution fresh = repository.save(running("fresh-token", now.minusMinutes(1)));
 
-        assertThat(repository.reclaimTimedOut(stale.getId(), "new-token", now, timeoutThreshold)).isEqualTo(1);
-        assertThat(repository.reclaimTimedOut(fresh.getId(), "new-token", now, timeoutThreshold)).isZero();
+        assertThat(repository.reclaimTimedOut(stale.getId(), "new-token", now, timeoutThreshold, 3)).isEqualTo(1);
+        assertThat(repository.reclaimTimedOut(fresh.getId(), "new-token", now, timeoutThreshold, 3)).isZero();
 
         ContentSeedExecution reclaimed = repository.findById(stale.getId()).orElseThrow();
         assertThat(reclaimed.getStatus()).isEqualTo(ContentSeedExecutionStatus.RUNNING);

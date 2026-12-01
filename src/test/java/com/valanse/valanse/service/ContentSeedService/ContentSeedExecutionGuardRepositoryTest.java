@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import static com.valanse.valanse.service.ContentSeedService.ContentSeedDispatcher.MAX_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,7 +48,7 @@ class ContentSeedExecutionGuardRepositoryTest {
     void completeClaimed_RejectsStaleTokenAfterReclaim() {
         ContentSeedExecution running = save(running("token-A", SCHEDULED_AT));
         LocalDateTime now = SCHEDULED_AT.plusMinutes(10);
-        repository.reclaimTimedOut(running.getId(), "token-B", now, now.minusMinutes(5));
+        repository.reclaimTimedOut(running.getId(), "token-B", now, now.minusMinutes(5), MAX_ATTEMPTS);
 
         assertThat(repository.completeClaimed(running.getId(), "token-A", 42L)).isZero();
 
@@ -95,7 +96,7 @@ class ContentSeedExecutionGuardRepositoryTest {
         ContentSeedExecution running = save(running("token-1", SCHEDULED_AT));
         LocalDateTime nextAttemptAt = SCHEDULED_AT.plusMinutes(2);
 
-        assertThat(repository.scheduleRetry(running.getId(), nextAttemptAt)).isEqualTo(1);
+        assertThat(repository.scheduleRetry(running.getId(), "token-1", nextAttemptAt)).isEqualTo(1);
 
         ContentSeedExecution retried = repository.findById(running.getId()).orElseThrow();
         assertThat(retried.getStatus()).isEqualTo(ContentSeedExecutionStatus.PENDING);
@@ -109,11 +110,90 @@ class ContentSeedExecutionGuardRepositoryTest {
     void markFailed_TerminatesRunningRow() {
         ContentSeedExecution running = save(running("token-1", SCHEDULED_AT));
 
-        assertThat(repository.markFailed(running.getId())).isEqualTo(1);
+        assertThat(repository.markFailed(running.getId(), "token-1")).isEqualTo(1);
 
         assertThat(repository.findById(running.getId()).orElseThrow().getStatus())
                 .isEqualTo(ContentSeedExecutionStatus.FAILED);
-        assertThat(repository.markFailed(running.getId())).isZero();
+        assertThat(repository.markFailed(running.getId(), "token-1")).isZero();
+    }
+
+    @Test
+    @DisplayName("재선점으로 토큰이 바뀐 뒤 옛 토큰으로 재시도를 예약하면 영향 행이 0이다")
+    void scheduleRetry_RejectsStaleTokenAfterReclaim() {
+        ContentSeedExecution running = save(running("token-A", SCHEDULED_AT));
+        LocalDateTime now = SCHEDULED_AT.plusMinutes(10);
+        assertThat(repository.reclaimTimedOut(running.getId(), "token-B", now, now.minusMinutes(5), MAX_ATTEMPTS))
+                .isEqualTo(1);
+
+        assertThat(repository.scheduleRetry(running.getId(), "token-A", now.plusMinutes(2))).isZero();
+
+        // 재선점한 작업자(token-B)의 진행 중인 행이 옛 작업자의 뒤늦은 실패 보고로 훼손되지 않아야 한다.
+        ContentSeedExecution unchanged = repository.findById(running.getId()).orElseThrow();
+        assertThat(unchanged.getStatus()).isEqualTo(ContentSeedExecutionStatus.RUNNING);
+        assertThat(unchanged.getClaimToken()).isEqualTo("token-B");
+        assertThat(unchanged.getNextAttemptAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("재선점으로 토큰이 바뀐 뒤 옛 토큰으로 최종 실패를 기록하면 영향 행이 0이다")
+    void markFailed_RejectsStaleTokenAfterReclaim() {
+        ContentSeedExecution running = save(running("token-A", SCHEDULED_AT));
+        LocalDateTime now = SCHEDULED_AT.plusMinutes(10);
+        assertThat(repository.reclaimTimedOut(running.getId(), "token-B", now, now.minusMinutes(5), MAX_ATTEMPTS))
+                .isEqualTo(1);
+
+        assertThat(repository.markFailed(running.getId(), "token-A")).isZero();
+
+        ContentSeedExecution unchanged = repository.findById(running.getId()).orElseThrow();
+        assertThat(unchanged.getStatus()).isEqualTo(ContentSeedExecutionStatus.RUNNING);
+        assertThat(unchanged.getClaimToken()).isEqualTo("token-B");
+    }
+
+    @Test
+    @DisplayName("재시도 예산을 이미 소진한 행은 타임아웃되어도 재선점되지 않는다 (AC-012)")
+    void reclaimTimedOut_StopsOnceAttemptBudgetIsExhausted() {
+        LocalDateTime now = SCHEDULED_AT.plusHours(1);
+        ContentSeedExecution exhausted = save(runningWithAttempts("token-A", now.minusMinutes(30), MAX_ATTEMPTS));
+
+        assertThat(repository.reclaimTimedOut(exhausted.getId(), "token-B", now, now.minusMinutes(5), MAX_ATTEMPTS))
+                .isZero();
+
+        ContentSeedExecution unchanged = repository.findById(exhausted.getId()).orElseThrow();
+        assertThat(unchanged.getClaimToken()).isEqualTo("token-A");
+        assertThat(unchanged.getAttemptCount()).isEqualTo(MAX_ATTEMPTS);
+    }
+
+    @Test
+    @DisplayName("예산을 소진한 채 타임아웃된 행은 최종 실패로 종료되어 영구 RUNNING 으로 남지 않는다 (AC-012)")
+    void failTimedOutExhausted_TerminatesStuckRowAtBudgetCeiling() {
+        LocalDateTime now = SCHEDULED_AT.plusHours(1);
+        LocalDateTime claimedBefore = now.minusMinutes(5);
+        ContentSeedExecution exhausted = save(runningWithAttempts("token-A", now.minusMinutes(30), MAX_ATTEMPTS));
+
+        assertThat(repository.failTimedOutExhausted(exhausted.getId(), claimedBefore, MAX_ATTEMPTS)).isEqualTo(1);
+
+        ContentSeedExecution failed = repository.findById(exhausted.getId()).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(ContentSeedExecutionStatus.FAILED);
+        assertThat(failed.getClaimToken()).isNull();
+        // 옛 토큰을 들고 늦게 돌아온 작업자의 저장은 status 가드가 계속 막는다(취소 되살림 방지와 같은 보호).
+        assertThat(repository.completeClaimed(exhausted.getId(), "token-A", 42L)).isZero();
+    }
+
+    @Test
+    @DisplayName("예산이 남았거나 타임아웃 전인 행은 종료 전이 대상이 아니다 (AC-012)")
+    void failTimedOutExhausted_SkipsRowsWithRemainingBudgetOrFreshClaim() {
+        LocalDateTime now = SCHEDULED_AT.plusHours(1);
+        LocalDateTime claimedBefore = now.minusMinutes(5);
+        ContentSeedExecution withBudget = save(runningWithAttempts("token-A", now.minusMinutes(30), MAX_ATTEMPTS - 1));
+        ContentSeedExecution freshClaim = save(runningWithAttempts("token-B", now.minusMinutes(1), MAX_ATTEMPTS));
+
+        assertThat(repository.failTimedOutExhausted(withBudget.getId(), claimedBefore, MAX_ATTEMPTS)).isZero();
+        assertThat(repository.failTimedOutExhausted(freshClaim.getId(), claimedBefore, MAX_ATTEMPTS)).isZero();
+
+        assertThat(repository.findById(withBudget.getId()).orElseThrow().getStatus())
+                .isEqualTo(ContentSeedExecutionStatus.RUNNING);
+        assertThat(repository.findById(freshClaim.getId()).orElseThrow().getStatus())
+                .isEqualTo(ContentSeedExecutionStatus.RUNNING);
     }
 
     @Test
@@ -171,6 +251,12 @@ class ContentSeedExecutionGuardRepositoryTest {
         return builder().weekStart(WEEK_START).scheduledAt(SCHEDULED_AT)
                 .status(ContentSeedExecutionStatus.RUNNING)
                 .claimToken(claimToken).claimedAt(claimedAt).attemptCount(1).build();
+    }
+
+    private ContentSeedExecution runningWithAttempts(String claimToken, LocalDateTime claimedAt, int attemptCount) {
+        return builder().weekStart(WEEK_START).scheduledAt(SCHEDULED_AT)
+                .status(ContentSeedExecutionStatus.RUNNING)
+                .claimToken(claimToken).claimedAt(claimedAt).attemptCount(attemptCount).build();
     }
 
     private ContentSeedExecution completed() {
