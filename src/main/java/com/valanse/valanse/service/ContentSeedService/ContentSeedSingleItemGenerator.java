@@ -39,6 +39,7 @@ public class ContentSeedSingleItemGenerator implements ContentSeedSingleItemRunn
     private final ContentSeedCandidateQueryService candidateQueryService;
     private final ContentSeedPersistenceService persistenceService;
     private final SearchKeywordSelector keywordSelector;
+    private final SemanticDuplicateGuard semanticDuplicateGuard;
 
     @Override
     public void run(ContentSeedExecution execution, ContentSeedExecutionClaim claim) {
@@ -61,9 +62,18 @@ public class ContentSeedSingleItemGenerator implements ContentSeedSingleItemRunn
         GeneratedPost post = onlyPost(execution, contentGenerator.generateSinglePost(
                 BotPersonaContext.of(bot), recentPosts, keywords, execution.isControversialPost()));
 
-        QualityCheckResult check = qualityGate.validatePost(post, recentTitles);
+        // 기계적 검사(제목 중복 + A/B 순서 무시 선택지 조합 중복)를 먼저 통과시킨다 - 어차피 버릴 글에
+        // 의미상 중복 AI 호출 비용을 쓰지 않기 위해, 비용 없는 검사가 먼저다(D11).
+        QualityCheckResult check = qualityGate.validatePost(post, recentTitles, recentPosts);
         if (!check.passed()) {
             throw new ContentSeedQualityRejectedException(execution.getId(), check.reasons());
+        }
+
+        // 두 거절 모두 같은 예외로 올려보내 디스패처의 기존 재시도 예산을 공유한다 - 중복 전용
+        // 재생성 루프를 따로 두면 한 실행 건이 예산 밖에서 생성 비용을 무한히 쓸 수 있다(D9).
+        if (semanticDuplicateGuard.isSemanticDuplicate(post, recentPosts)) {
+            throw new ContentSeedQualityRejectedException(
+                    execution.getId(), List.of("최근 활성 게시글과 의미상 중복"));
         }
 
         persistenceService.completeBotPost(claim, post);

@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +60,8 @@ public class ContentSeedCandidateQueryService {
     private final ContentQualityGate qualityGate;
     private final Clock clock;
 
-    // 게시글 생성 프롬프트에 참고 자료로 넘길 최근 활성 게시글(제목+카테고리) 목록.
+    // 게시글 생성 프롬프트에 참고 자료로 넘길 최근 활성 게시글(제목+카테고리+A/B 선택지) 목록.
+    // 선택지는 품질 게이트의 조합 중복 비교(D11)에 쓴다.
     public List<RecentPost> findRecentActivePosts() {
         List<Vote> recentVotes = queryFactory
                 .selectFrom(vote)
@@ -67,11 +69,39 @@ public class ContentSeedCandidateQueryService {
                 .limit(properties.getRecentTitleLimit())
                 .fetch();
 
+        Map<Long, Map<VoteLabel, String>> optionsByVoteId =
+                loadOptionContents(recentVotes.stream().map(Vote::getId).toList());
+
         List<RecentPost> recentPosts = new ArrayList<>();
         for (Vote v : recentVotes) {
-            toGeneratableCategory(v).ifPresent(category -> recentPosts.add(new RecentPost(v.getTitle(), category)));
+            Map<VoteLabel, String> options = optionsByVoteId.getOrDefault(v.getId(), Map.of());
+            toGeneratableCategory(v).ifPresent(category -> recentPosts.add(new RecentPost(
+                    v.getTitle(), category, options.get(VoteLabel.A), options.get(VoteLabel.B))));
         }
         return recentPosts;
+    }
+
+    // 최근 활성 게시글들의 A/B 선택지 내용을 한 번에 읽는다. 게시글마다 지연 로딩으로 꺼내면
+    // recentTitleLimit개만큼 추가 쿼리가 나가고(N+1), limit과 컬렉션 fetch join을 함께 쓰면
+    // Hibernate가 limit을 메모리에서 적용하므로 - 조회를 두 번으로 나눈다.
+    private Map<Long, Map<VoteLabel, String>> loadOptionContents(List<Long> voteIds) {
+        if (voteIds.isEmpty()) {
+            return Map.of();
+        }
+
+        List<Tuple> rows = queryFactory
+                .select(voteOption.vote.id, voteOption.label, voteOption.content)
+                .from(voteOption)
+                .where(voteOption.vote.id.in(voteIds))
+                .fetch();
+
+        Map<Long, Map<VoteLabel, String>> optionsByVoteId = new HashMap<>();
+        for (Tuple row : rows) {
+            optionsByVoteId
+                    .computeIfAbsent(row.get(voteOption.vote.id), id -> new EnumMap<>(VoteLabel.class))
+                    .put(row.get(voteOption.label), row.get(voteOption.content));
+        }
+        return optionsByVoteId;
     }
 
     // 특정 봇이 투표+댓글을 남길 상호작용 후보 게시글 목록. 주간 자동 생성(기존 호출자)은

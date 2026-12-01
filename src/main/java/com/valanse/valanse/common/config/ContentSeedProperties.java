@@ -60,6 +60,10 @@ public class ContentSeedProperties {
     @PositiveOrZero
     private int trendPostsPerWeek = 2;
 
+    // 의미상 중복 AI 체크(D11) 사용 여부. 실행 건당 추가 API 호출 1회가 들고 판정이 비결정적이므로
+    // 비용·지연이 문제가 되면 이 플래그로 끌 수 있다. 꺼도 기계적 중복 검사는 그대로 동작한다.
+    private boolean semanticDuplicateCheckEnabled = true;
+
     private String frontendBaseUrl = "";
 
     private final Pricing pricing = new Pricing();
@@ -166,6 +170,14 @@ public class ContentSeedProperties {
 
     public void setTrendPostsPerWeek(int trendPostsPerWeek) {
         this.trendPostsPerWeek = trendPostsPerWeek;
+    }
+
+    public boolean isSemanticDuplicateCheckEnabled() {
+        return semanticDuplicateCheckEnabled;
+    }
+
+    public void setSemanticDuplicateCheckEnabled(boolean semanticDuplicateCheckEnabled) {
+        this.semanticDuplicateCheckEnabled = semanticDuplicateCheckEnabled;
     }
 
     public String getFrontendBaseUrl() {

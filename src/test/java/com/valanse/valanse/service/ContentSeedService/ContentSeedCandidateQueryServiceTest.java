@@ -95,6 +95,33 @@ class ContentSeedCandidateQueryServiceTest {
     }
 
     @Test
+    @DisplayName("최근 활성 게시글에 A/B 선택지 내용을 함께 담아 반환한다 - 선택지 조합 중복 비교의 입력 (AC-013)")
+    void findRecentActivePosts_IncludesOptionPair() {
+        Member creator = saveMember("option-pair-creator", false);
+        saveVoteWithOptions(creator, "option-pair-title", VoteCategory.FOOD, 2);
+
+        List<RecentPost> result = candidateQueryService.findRecentActivePosts();
+
+        assertThat(result).singleElement()
+                .satisfies(post -> {
+                    assertThat(post.optionA()).isEqualTo("option-" + VoteLabel.A);
+                    assertThat(post.optionB()).isEqualTo("option-" + VoteLabel.B);
+                });
+    }
+
+    @Test
+    @DisplayName("선택지가 1개뿐인 게시글은 선택지 조합이 비어 반환된다 - 비교 대상에서 자연히 빠진다 (AC-013)")
+    void findRecentActivePosts_LeavesOptionPairEmptyWhenNotTwoOptions() {
+        Member creator = saveMember("single-option-creator", false);
+        saveVoteWithOptions(creator, "single-option-title", VoteCategory.FOOD, 1);
+
+        List<RecentPost> result = candidateQueryService.findRecentActivePosts();
+
+        assertThat(result).singleElement()
+                .satisfies(post -> assertThat(post.optionB()).isNull());
+    }
+
+    @Test
     @DisplayName("targetVoteLookbackDays보다 오래된 게시글은 상호작용 후보에서 제외한다")
     void findInteractionCandidates_ExcludesOldVotes() {
         Member creator = saveMember("lookback-creator", false);

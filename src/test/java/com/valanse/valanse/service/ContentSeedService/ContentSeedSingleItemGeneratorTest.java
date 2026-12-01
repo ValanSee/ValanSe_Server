@@ -1,5 +1,6 @@
 package com.valanse.valanse.service.ContentSeedService;
 
+import com.valanse.valanse.common.config.ContentSeedProperties;
 import com.valanse.valanse.domain.ContentSeedExecution;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.MemberProfile;
@@ -68,6 +69,7 @@ class ContentSeedSingleItemGeneratorTest {
     @Mock private SearchKeywordSelector keywordSelector;
 
     private ContentSeedSingleItemGenerator generator;
+    private ContentSeedProperties properties;
 
     @BeforeEach
     void setUp() {
@@ -75,13 +77,17 @@ class ContentSeedSingleItemGeneratorTest {
         when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of());
         when(keywordSelector.selectForPrompt()).thenReturn(List.of());
 
+        properties = new ContentSeedProperties();
         generator = new ContentSeedSingleItemGenerator(
                 memberRepository,
                 contentGenerator,
                 new ContentQualityGate(),
                 candidateQueryService,
                 persistenceService,
-                keywordSelector);
+                keywordSelector,
+                // 의미상 중복 가드도 실제 구현을 조립한다 - 플래그·fail-open 분기가 그 쪽에 있으므로
+                // 목으로 바꾸면 배선이 아니라 목 자신을 검증하는 테스트가 된다.
+                new SemanticDuplicateGuard(contentGenerator, properties));
     }
 
     @Test
@@ -176,6 +182,85 @@ class ContentSeedSingleItemGeneratorTest {
                 .isInstanceOf(ContentSeedQualityRejectedException.class);
 
         verify(persistenceService, never()).completeBotPost(any(), any());
+    }
+
+    @Test
+    @DisplayName("A/B 순서만 뒤바뀐 동일 선택지 조합이면 저장 전에 거절해 재시도 회계로 흘린다 (AC-013)")
+    void runPost_RejectsSwappedOptionPair() {
+        when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of(
+                new RecentPost("짜장면 vs 짬뽕", GeneratableVoteCategory.FOOD, "짜장면", "짬뽕")));
+        // 제목은 다르지만 선택지 조합이 순서만 뒤바뀐 동일 조합이다.
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(new GeneratedPost("점심 고민", "오늘 뭐 먹지", "짬뽕", "짜장면",
+                        GeneratableVoteCategory.FOOD, "")));
+
+        ContentSeedExecution execution = postExecution(false, false);
+        assertThatThrownBy(() -> generator.run(execution, CLAIM))
+                .isInstanceOf(ContentSeedQualityRejectedException.class);
+
+        verify(persistenceService, never()).completeBotPost(any(), any());
+    }
+
+    @Test
+    @DisplayName("의미상 중복 AI 체크가 중복이라고 하면 저장 전에 거절해 기존 재시도 예산으로 흘린다 (AC-013)")
+    void runPost_RejectsSemanticDuplicate() {
+        when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of(
+                new RecentPost("저녁 고민", GeneratableVoteCategory.FOOD, "치킨", "피자")));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(validPost("점심 고민")));
+        when(contentGenerator.checkSemanticDuplicate(any(), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 질문"), 10, 5));
+
+        ContentSeedExecution execution = postExecution(false, false);
+        assertThatThrownBy(() -> generator.run(execution, CLAIM))
+                .isInstanceOf(ContentSeedQualityRejectedException.class);
+
+        verify(persistenceService, never()).completeBotPost(any(), any());
+    }
+
+    @Test
+    @DisplayName("의미상 중복 AI 체크가 실패하면 fail-open으로 저장을 진행한다 (AC-013)")
+    void runPost_FailsOpenWhenSemanticCheckThrows() {
+        when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of(
+                new RecentPost("저녁 고민", GeneratableVoteCategory.FOOD, "치킨", "피자")));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(validPost("점심 고민")));
+        when(contentGenerator.checkSemanticDuplicate(any(), any()))
+                .thenThrow(new RuntimeException("모델 호출 실패"));
+
+        generator.run(postExecution(false, false), CLAIM);
+
+        verify(persistenceService).completeBotPost(eq(CLAIM), any());
+    }
+
+    @Test
+    @DisplayName("설정 플래그가 off면 의미상 중복 AI 호출 없이 저장한다 (AC-013)")
+    void runPost_SkipsSemanticCheckWhenFlagOff() {
+        properties.setSemanticDuplicateCheckEnabled(false);
+        when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of(
+                new RecentPost("저녁 고민", GeneratableVoteCategory.FOOD, "치킨", "피자")));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(validPost("점심 고민")));
+
+        generator.run(postExecution(false, false), CLAIM);
+
+        verify(contentGenerator, never()).checkSemanticDuplicate(any(), any());
+        verify(persistenceService).completeBotPost(eq(CLAIM), any());
+    }
+
+    @Test
+    @DisplayName("기계적 검사에서 이미 거절되면 의미상 중복 AI 호출을 하지 않는다 - 버릴 글에 비용을 쓰지 않는다")
+    void runPost_SkipsSemanticCheckWhenMechanicalCheckRejects() {
+        when(candidateQueryService.findRecentActivePosts())
+                .thenReturn(List.of(new RecentPost("짜장면 vs 짬뽕", GeneratableVoteCategory.FOOD)));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(validPost("짜장면 vs 짬뽕")));
+
+        ContentSeedExecution execution = postExecution(false, false);
+        assertThatThrownBy(() -> generator.run(execution, CLAIM))
+                .isInstanceOf(ContentSeedQualityRejectedException.class);
+
+        verify(contentGenerator, never()).checkSemanticDuplicate(any(), any());
     }
 
     @Test
