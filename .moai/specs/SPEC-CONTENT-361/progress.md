@@ -171,4 +171,82 @@ _<pending run-phase>_ — M1~M6 구현 완료. 이 신호는 run-phase 커밋 SH
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-01
+sync_commit_sha: pending-backfill-sync
+sync_status: complete
+b12_self_test_a_changelog_duplicate_grep: N/A — CHANGELOG.md 부재(아래 CHANGELOG 결정 참조). 방출 대상이 없어 중복 검사 자체가 성립하지 않음
+b12_self_test_b_ac_count_match: PASS — acceptance.md 16건, 두 패턴 교차 검증 일치
+  pattern_a: "grep -c '^\\*\\*AC-' acceptance.md" → 16
+  pattern_b: "grep -oE 'AC-([A-Z0-9]+-)*[0-9]+' acceptance.md | sort -u | wc -l" → 16
+  tokens: AC-001 ~ AC-016 (결번·중복 없음)
+b12_self_test_c_file_path_verification: PASS — 동기화 문서가 지목한 구현 파일 11개 전부 `ls` 실존 확인
+changelog_entry_position: none — 본 저장소에 CHANGELOG 관례가 없어 생성하지 않음
+frontmatter_status_transitions:
+  spec_md: "in-progress → completed (updated: 2026-11-30 → 2026-12-01)"
+  plan_md: n/a — frontmatter 없음(본문 문서)
+  acceptance_md: n/a — frontmatter 없음(본문 문서)
+  progress_md: n/a — frontmatter 없음(섹션 문서)
+  note: 단일 sync 커밋이 `implemented → completed` 종결 전이를 함께 싣는다(3-phase close). 별도 Mx chore 커밋 없음
+mx_tag_validation: 후보 식별 완료, 적용 보류 — 아래 "MX 태그" 참조
+```
+
+### CHANGELOG 결정 — 생성하지 않음
+
+본 저장소에는 CHANGELOG 관례가 **존재하지 않는다**. 관측 근거 네 가지:
+
+| 확인 항목 | 명령 | 관측 결과 |
+|-----------|------|-----------|
+| 루트 CHANGELOG 파일 | `find . -maxdepth 3 -iname '*changelog*' -not -path './.git/*'` | `./.moai/evolution/changelog.md` 1건뿐 — MoAI 하네스 내부 파일이며 추적 대상도 아님 |
+| 릴리스 태그 | `git tag \| wc -l` | `0` — 버전 태그 기반 릴리스 관례 없음 |
+| 릴리스 노트·PR 템플릿 | `git ls-files .github` | 워크플로 3건만(`deploy-dev.yml` / `deploy-prod.yml` / `deploy.yml.backup`) — 릴리스 노트나 PR 템플릿 없음 |
+| 추적 중인 문서 전체 | `git ls-files '*.md'` | `README.md` + SPEC 산출물 + `docs/superpowers/*` 단발 설계 문서 2건. 변경 이력 문서는 없음 |
+
+선행 SPEC(`SPEC-CONTENT-323`)도 CHANGELOG를 만들지 않았다. 따라서 본 SPEC만을 위해 새 관례를 발명하지 않는다 — 변경 이력은 Conventional Commits 커밋 메시지와 본 SPEC 산출물이 담당한다. 관례를 도입할지는 저장소 차원의 결정이므로 sync 단계에서 단독으로 정할 사안이 아니다.
+
+### README 갱신 — 변경함
+
+`README.md` 의 "🤖 콘텐츠 자동 생성(봇 시드) 운영 가이드" 섹션을 확장했다(구조·톤 유지, 재구성 없음). 운영자가 알아야 바뀌는 사실이 실제로 생겼기 때문이다:
+
+- 자동 실행이 "월요일 04:00 일괄 생성"에서 **"계획 생성 + 1분 간격 디스패처 1건씩"** 2단계로 바뀌었다 — 운영자가 보는 동작 자체가 달라진다.
+- 신규 설정 4건이 생겼다: `content-seed.dispatch-cron`, `content-seed.dispatch-lock-at-most-for`, `content-seed.trend-posts-per-week`, `content-seed.semantic-duplicate-check-enabled`. 뒤 두 건은 비용·품질 트레이드오프를 운영자가 조절하는 손잡이다.
+- 락이 두 개로 분리됐다(`contentSeedRun` / `contentSeedDispatch`) — 장애 대응 시 알아야 하는 사실이다.
+- `bots-per-run` / `posts-per-bot` / `interactions-per-bot` 의 의미가 **관리자 수동 실행 전용**으로 좁아졌다. plan.md §D "설정값 정리" 가 명시적으로 요구한 문서화다.
+- 운영 상태 조회용 `content_seed_execution` 테이블 쿼리를 추가했다.
+
+### M4·M5 §E.2 실행 증거 공백 — 문서화 공백으로 수용
+
+M6 이 §E.2 Gap 에서 결정을 요청한 항목("sync 단계에서 보완하거나 명시적 Gap 으로 수용할지")에 대한 결정을 여기 기록한다.
+
+**결정: 명시적 문서화 공백으로 수용하고, §E.2 증거 표를 소급 작성하지 않는다.**
+
+- `cfe5550`(M4)·`da645a4`(M5) 두 커밋은 §E.2 에 자신의 증거 표를 남기지 않았다. M4·M5 의 §E.2 하위 섹션은 **아예 존재하지 않는다**(비어 있는 것이 아니라 부재).
+- sync 단계가 그 표를 대신 작성하면 **관측하지 않은 실행을 해당 밀스톤 커밋에 귀속**하는 것이 되므로 작성하지 않는다. 당시 오케스트레이터가 M4·M5 의 핵심 주장을 독립 검증(git diff·grep)했으나 그 검증은 본 세션의 오케스트레이션 이력에만 있고 progress.md §E.2 구조로 전사되지 않았다.
+- **정확성 공백이 아니라 문서화 공백이다**: M4(단건 생성 경로·논쟁적 플래그·트렌드 상한)와 M5(선택지 조합 비교·의미상 중복 가드)의 동작은 M6 의 통합 테스트가 독립적으로 재검증했고, 그 증거는 §E.2 M6 표에 기록되어 있다. 전체 스위트 723건 그린(2회 실측)도 M4·M5 산출물을 포함한다.
+- 해소 경로: M4·M5 의 §E.2 증거가 필요하면 해당 밀스톤을 담당한 주체가 실행을 재측정해 작성해야 한다 — sync 단계의 소급 작성은 귀속 위반이다.
+
+### §E.3 Run-phase Audit-Ready Signal 미기입
+
+`§E.3` 은 `_<pending run-phase>_` 상태로 남아 있다. 이 섹션의 소유자는 run 단계(manager-develop)이며 sync 단계의 수정 권한 밖이므로 채우지 않았다. 오케스트레이터 판단이 필요한 잔여 항목으로 보고한다.
+
+### MX 태그 — 후보 식별 완료, 적용 보류
+
+본 저장소의 `@MX:` 태그 사용 현황은 **전체 `src/` 중 1개 파일**(`ContentSeedOrchestrator.java` 의 선행 `@MX:DEBT` 1건 + 하위 라인)뿐이다. 즉 MX 태그는 이 저장소에서 광범위하게 채택된 관례가 아니다.
+
+sync 단계는 `src/` 파일을 수정하지 않는다는 위임 제약에 따라 태그를 **적용하지 않고 후보만 식별**했다. 적용 여부는 오케스트레이터 결정 사항이다.
+
+| 후보 | 위치 | 근거 |
+|------|------|------|
+| `@MX:ANCHOR` | `ContentSeedPersistenceService.completeBotPost` / `completeBotInteraction` | 선점 토큰 + `status='RUNNING'` 가드와 콘텐츠 저장의 양방향 원자성이 불변식(AC-006·AC-007·AC-008). 이 경계가 깨지면 중복 게시·취소 행 되살림이 조용히 발생 |
+| `@MX:ANCHOR` | `ContentSeedPersistenceService` 의 추출된 내부 저장 메서드 | plan.md D4 [HARD] — 이 메서드에 `@Transactional` 을 붙이면 자기호출이 프록시를 우회해 애노테이션이 조용히 무시된다. 코드만 보고는 알 수 없는 제약 |
+| `@MX:ANCHOR` | `ContentSeedDispatcher.LOCK_NAME` / `CLAIM_TIMEOUT` | 락 이름이 `ContentSeedScheduler.LOCK_NAME` 과 달라야 하고(D5), `CLAIM_TIMEOUT` 은 ShedLock `lockAtMostFor` 와 같은 크기여야 한다 — 한쪽만 바꾸면 선점 공백이 생긴다 |
+| `@MX:WARN` | `ContentSeedExecutionRepository` 의 `@Modifying` 상태 전이 6건 | M6 에서 실제 결함이 드러난 지점 — `@Transactional` 이 빠지면 모든 디스패처 틱이 실패한다. 애노테이션 누락이 컴파일·단위 테스트(목)로 드러나지 않음 |
+| `@MX:DEBT` 부재 확인 | — | M2 가 임시로 둔 `ContentSeedSingleItemRunnerPlaceholder` 는 M4 에서 **제거되었다**(`grep -rn 'Placeholder' src/` → 출력 없음). 매달린 DEBT 마커 없음 |
+
+### 미검증(Gap) — sync 단계
+
+- 본 sync 단계는 테스트·빌드를 **재실행하지 않았다**. 문서 전용 변경이므로 코드 동작에 영향이 없고, 최신 측정은 M6 의 2회 실측(`723 tests failures=0`, HEAD `a695e5c`)이다. 본 커밋은 `README.md` / `progress.md` / `spec.md` 프론트매터만 바꾸므로 그 기준선을 그대로 인용한다.
+- `sync_commit_sha` 는 자기 참조 불가(커밋이 자신의 해시를 알 수 없음)로 `pending-backfill-sync` 자리표시자를 두었다 — 후속 커밋에서 실제 SHA 로 백필해야 한다.
+- README 에 기록한 설정 기본값은 `ContentSeedProperties.java` 와 `@Scheduled`·`@SchedulerLock` 애노테이션의 플레이스홀더 기본값을 **읽어서** 적은 것이다. 실행 중 애플리케이션에서 해석된 실효값을 측정하지는 않았다.
+- acceptance.md Definition of Done 의 마지막 항목(테스트 서버 수동 확인)은 **여전히 미완**이다 — 실 서버·실 Claude API 키가 필요하며 자동화 대상이 아니다. M6 가 지적한 대로 디스패처 트랜잭션 결함이 MySQL 운영 환경에서 통과하는지는 이 수동 확인이 반드시 거쳐야 하는 지점이다.
+- README 의 "운영 DB 중복 데이터 점검 쿼리" 섹션 서두("현재 프로젝트에는 별도 migration 도구가 없으므로")는 Flyway 마이그레이션 V1~V19 가 존재하므로 **사실과 다르다**. 본 SPEC 이전부터 있던 기존 드리프트이며 본 SPEC 범위 밖이라 수정하지 않았다 — 별도 정리 대상으로 보고한다.
