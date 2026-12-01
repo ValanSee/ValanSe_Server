@@ -3,7 +3,6 @@ package com.valanse.valanse.service.ContentSeedService;
 import com.valanse.valanse.common.config.ContentSeedProperties;
 import com.valanse.valanse.common.config.SearchKeywordProperties;
 import com.valanse.valanse.domain.Member;
-import com.valanse.valanse.domain.MemberProfile;
 import com.valanse.valanse.service.SearchKeywordService.KeywordCandidate;
 import com.valanse.valanse.service.SearchKeywordService.KeywordNormalizer;
 import com.valanse.valanse.service.SearchKeywordService.SearchKeywordSelector;
@@ -461,14 +460,7 @@ public class ContentSeedOrchestrator {
     }
 
     private BotPersonaContext toPersona(Member bot) {
-        MemberProfile profile = bot.getProfile();
-        if (profile == null) {
-            throw new IllegalStateException("봇 회원 " + bot.getId() + "에 프로필이 없습니다.");
-        }
-        BotPersonaCatalog.BotPersonaTraits traits = BotPersonaCatalog.traitsFor(bot.getSocialId());
-        return new BotPersonaContext(
-                bot.getNickname(), profile.getGender(), profile.getAge(), profile.getMbti(),
-                traits.interestHint(), traits.toneExample());
+        return BotPersonaContext.of(bot);
     }
 
     private String describe(Exception e) {

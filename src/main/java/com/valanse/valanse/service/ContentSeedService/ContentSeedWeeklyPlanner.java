@@ -1,6 +1,7 @@
 package com.valanse.valanse.service.ContentSeedService;
 
 import com.valanse.valanse.common.alert.ContentSeedWeeklySummaryEvent;
+import com.valanse.valanse.common.config.ContentSeedProperties;
 import com.valanse.valanse.domain.ContentSeedExecution;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.ContentSeedExecutionStatus;
@@ -55,6 +56,7 @@ public class ContentSeedWeeklyPlanner {
     private final ContentSeedExecutionRepository executionRepository;
     private final BotAccountSelector botAccountSelector;
     private final ApplicationEventPublisher eventPublisher;
+    private final ContentSeedProperties properties;
 
     private final Random random = new Random();
 
@@ -108,8 +110,10 @@ public class ContentSeedWeeklyPlanner {
         List<LocalDate> postDates = distinctDates(candidateDates, POST_COUNT);
         List<LocalDate> commentDates = cycledDates(candidateDates, COMMENT_COUNT);
 
-        // 논쟁적 주제는 게시글 5건 중 정확히 1건(D1). 실제 프롬프트 분기는 M4가 이 플래그를 읽어 처리한다.
+        // 논쟁적 주제는 게시글 5건 중 정확히 1건(D1). 어느 글이 그 1건인지는 생성 시점에
+        // ContentSeedSingleItemGenerator 가 이 플래그를 읽어 프롬프트 분기로 넘긴다.
         int controversialIndex = random.nextInt(POST_COUNT);
+        Set<Integer> trendIndexes = pickTrendIndexes();
 
         List<ContentSeedExecution> rows = new ArrayList<>(POST_COUNT + COMMENT_COUNT);
         for (int i = 0; i < POST_COUNT; i++) {
@@ -118,7 +122,8 @@ public class ContentSeedWeeklyPlanner {
                     ContentSeedExecutionType.POST,
                     randomSlotOn(postDates.get(i), now, takenSlots),
                     postBots.get(i),
-                    i == controversialIndex));
+                    i == controversialIndex,
+                    trendIndexes.contains(i)));
         }
         for (int i = 0; i < COMMENT_COUNT; i++) {
             rows.add(pendingRow(
@@ -126,9 +131,28 @@ public class ContentSeedWeeklyPlanner {
                     ContentSeedExecutionType.COMMENT,
                     randomSlotOn(commentDates.get(i), now, takenSlots),
                     commentBots.get(i),
+                    false,
                     false));
         }
         return rows;
+    }
+
+    /**
+     * 트렌드 키워드를 시도할 게시글의 자리를 무작위로 고릅니다(D10). 실제 키워드는 여기서 고르지 않고
+     * 실행 시점에 최신 수집 데이터에서 고릅니다 - 주초에 뽑아 두면 주 후반 실행 건이 낡은 키워드를 씁니다.
+     * 상한이 게시글 수보다 크면 게시글 수로 자연 포화하고, 0이면 한 건도 고르지 않습니다.
+     */
+    private Set<Integer> pickTrendIndexes() {
+        int cap = Math.min(properties.getTrendPostsPerWeek(), POST_COUNT);
+        if (cap <= 0) {
+            return Set.of();
+        }
+        List<Integer> slots = new ArrayList<>(POST_COUNT);
+        for (int i = 0; i < POST_COUNT; i++) {
+            slots.add(i);
+        }
+        Collections.shuffle(slots);
+        return new HashSet<>(slots.subList(0, cap));
     }
 
     private ContentSeedExecution pendingRow(
@@ -136,7 +160,8 @@ public class ContentSeedWeeklyPlanner {
             ContentSeedExecutionType executionType,
             LocalDateTime scheduledAt,
             Member bot,
-            boolean controversial
+            boolean controversial,
+            boolean trendAttempt
     ) {
         return ContentSeedExecution.builder()
                 .weekStart(weekStart)
@@ -145,8 +170,7 @@ public class ContentSeedWeeklyPlanner {
                 .botMemberId(bot.getId())
                 .status(ContentSeedExecutionStatus.PENDING)
                 .attemptCount(0)
-                // 트렌드 시도 행의 무작위 지정은 주간 상한 설정과 함께 M4에서 켠다.
-                .isTrendAttempt(false)
+                .isTrendAttempt(trendAttempt)
                 .isControversialPost(controversial)
                 .build();
     }

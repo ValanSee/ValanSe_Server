@@ -60,6 +60,7 @@ class ContentSeedWeeklyPlannerTest {
 
     @Captor private ArgumentCaptor<Collection<ContentSeedExecution>> savedRows;
 
+    private ContentSeedProperties properties;
     private ContentSeedWeeklyPlanner planner;
 
     @BeforeEach
@@ -68,8 +69,9 @@ class ContentSeedWeeklyPlannerTest {
         when(executionRepository.findByWeekStartLessThanAndStatusIn(any(), any())).thenReturn(List.of());
         when(executionRepository.saveAll(any())).thenAnswer(invocation -> List.of());
 
-        BotAccountSelector selector = new BotAccountSelector(memberRepository, new ContentSeedProperties());
-        planner = new ContentSeedWeeklyPlanner(executionRepository, selector, eventPublisher);
+        properties = new ContentSeedProperties();
+        BotAccountSelector selector = new BotAccountSelector(memberRepository, properties);
+        planner = new ContentSeedWeeklyPlanner(executionRepository, selector, eventPublisher, properties);
     }
 
     @Test
@@ -256,6 +258,51 @@ class ContentSeedWeeklyPlannerTest {
 
         List<ContentSeedExecution> posts = byType(capturedRows(), ContentSeedExecutionType.POST);
         assertThat(posts.stream().filter(ContentSeedExecution::isControversialPost).count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("트렌드 시도 행은 기본 주간 상한(2)만큼만 게시글에 지정된다 (AC-011)")
+    void plan_MarksTrendAttemptsUpToDefaultWeeklyCap() {
+        planner.plan(MONDAY_0400);
+
+        assertThat(properties.getTrendPostsPerWeek()).isEqualTo(2);
+        assertThat(trendAttemptCount(ContentSeedExecutionType.POST)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("주간 트렌드 상한을 0으로 설정하면 트렌드 시도 행이 하나도 지정되지 않는다 (AC-011)")
+    void plan_MarksNoTrendAttemptWhenCapIsZero() {
+        properties.setTrendPostsPerWeek(0);
+
+        planner.plan(MONDAY_0400);
+
+        assertThat(trendAttemptCount(ContentSeedExecutionType.POST)).isZero();
+    }
+
+    @Test
+    @DisplayName("주간 트렌드 상한이 게시글 수보다 크면 게시글 수(5)로 자연 포화한다 (AC-011)")
+    void plan_SaturatesTrendAttemptsAtPostCount() {
+        properties.setTrendPostsPerWeek(9);
+
+        planner.plan(MONDAY_0400);
+
+        assertThat(trendAttemptCount(ContentSeedExecutionType.POST)).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("댓글 실행 행에는 트렌드 시도가 지정되지 않는다 (AC-011)")
+    void plan_NeverMarksCommentRowsAsTrendAttempt() {
+        properties.setTrendPostsPerWeek(9);
+
+        planner.plan(MONDAY_0400);
+
+        assertThat(trendAttemptCount(ContentSeedExecutionType.COMMENT)).isZero();
+    }
+
+    private long trendAttemptCount(ContentSeedExecutionType type) {
+        return byType(capturedRows(), type).stream()
+                .filter(ContentSeedExecution::isTrendAttempt)
+                .count();
     }
 
     private List<ContentSeedExecution> capturedRows() {
