@@ -14,12 +14,15 @@ import com.valanse.valanse.domain.enums.VoteLabel;
 import com.valanse.valanse.domain.mapping.MemberVoteOption;
 import com.valanse.valanse.dto.DailyVote.DailyVoteReward;
 import com.valanse.valanse.dto.DailyVote.DailyVoteStatus;
+import com.valanse.valanse.dto.DailyVote.DailyVoteStreak;
+import com.valanse.valanse.dto.DailyVote.ParticipationResult;
 import com.valanse.valanse.dto.Vote.*;
 import com.valanse.valanse.repository.*;
 import com.valanse.valanse.service.DailyVoteService.DailyVoteLifecycleService;
 import com.valanse.valanse.service.DailyVoteService.DailyVoteParticipationService;
 import com.valanse.valanse.service.PointService.PointService;
 import com.valanse.valanse.service.StorageService.StorageService;
+import com.valanse.valanse.service.StreakService.DailyVoteStreakService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
@@ -66,6 +69,7 @@ public class VoteServiceImpl implements VoteService {
     private final Clock clock;
     private final DailyVoteParticipationService dailyVoteParticipationService;
     private final DailyVoteLifecycleService dailyVoteLifecycleService;
+    private final DailyVoteStreakService dailyVoteStreakService;
 
     private static final int TRENDING_LIMIT = 5;
     private static final int MIN_TRENDING_DAYS = 1;
@@ -497,14 +501,19 @@ public class VoteServiceImpl implements VoteService {
     private DailyVoteStatus handleDailyVote(DailyVote today, Member member, boolean participatedToday,
                                             boolean isVoted, Long voteOptionId) {
         DailyVoteReward reward;
+        List<DailyVoteStreak.StreakRewardItem> streakRewards;
         if (!participatedToday) {
-            reward = dailyVoteParticipationService.participate(today, member, voteOptionId);
+            ParticipationResult result = dailyVoteParticipationService.participateWithStreak(today, member, voteOptionId);
+            reward = result.reward();
+            streakRewards = result.streakRewards();
         } else {
             dailyVoteParticipationService.updateCurrentOption(today, member.getId(), isVoted ? voteOptionId : null);
             reward = new DailyVoteReward(0, true);
+            streakRewards = List.of();
         }
-        // 참여/변경 이후에 집계해야 이번 요청이 오늘 표에 반영됩니다.
-        return new DailyVoteStatus(reward, dailyVoteParticipationService.tally(today));
+        // 참여/변경 이후에 집계해야 이번 요청이 오늘 표와 연속 현황에 반영됩니다.
+        return new DailyVoteStatus(reward, dailyVoteParticipationService.tally(today),
+                dailyVoteStreakService.status(member.getId(), today.getVoteDate(), streakRewards));
     }
 
     private Optional<Vote> findVoteForUpdate(Long voteId) {

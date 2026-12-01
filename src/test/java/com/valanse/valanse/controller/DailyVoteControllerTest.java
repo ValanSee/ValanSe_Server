@@ -233,4 +233,36 @@ class DailyVoteControllerTest {
                 .andExpect(jsonPath("$.aCount").value(4))
                 .andExpect(jsonPath("$.acount").doesNotExist());
     }
+
+    @Test
+    @DisplayName("today 응답에 로그인하면 myStreak 이 담기고 비로그인이면 없다")
+    void today_응답에_myStreak() throws Exception {
+        Member me = saveMember();
+        DailyVote yesterday = saveSettled(TODAY.minusDays(1), 1, 0, DailyVoteWinner.A);
+        participationRepository.save(DailyVoteParticipation.builder().voteDate(TODAY.minusDays(1))
+                .voteId(yesterday.getVoteId()).member(me).firstOptionId(yesterday.getOptionAId())
+                .currentOptionId(yesterday.getOptionAId()).participationPoint(3).build());
+        Vote vote = saveVote(saveMember());
+        DailyVote dv = saveDaily(TODAY, vote);
+        participationRepository.save(DailyVoteParticipation.builder().voteDate(TODAY).voteId(vote.getId())
+                .member(me).firstOptionId(dv.getOptionAId()).currentOptionId(dv.getOptionAId())
+                .participationPoint(3).build());
+
+        mockMvc.perform(get("/daily-votes/today").with(user(me.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myStreak.current").value(2))
+                .andExpect(jsonPath("$.myStreak.participatedToday").value(true))
+                .andExpect(jsonPath("$.myStreak.next.day").value(3))
+                .andExpect(jsonPath("$.myStreak.next.point").value(5))
+                .andExpect(jsonPath("$.myStreak.rewarded").isEmpty());
+
+        Member other = saveMember();
+        mockMvc.perform(get("/daily-votes/today").with(user(other.getId().toString())))
+                .andExpect(jsonPath("$.myStreak.current").value(0))
+                .andExpect(jsonPath("$.myStreak.participatedToday").value(false));
+
+        mockMvc.perform(get("/daily-votes/today"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myStreak").doesNotExist());
+    }
 }

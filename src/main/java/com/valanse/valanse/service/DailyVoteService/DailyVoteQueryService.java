@@ -6,6 +6,7 @@ import com.valanse.valanse.domain.DailyVote;
 import com.valanse.valanse.domain.DailyVoteParticipation;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.dto.DailyVote.DailyVoteListResponse;
+import com.valanse.valanse.dto.DailyVote.DailyVoteStreak;
 import com.valanse.valanse.dto.DailyVote.DailyVoteSummary;
 import com.valanse.valanse.dto.DailyVote.DailyVoteTally;
 import com.valanse.valanse.dto.DailyVote.DailyVoteTodayResponse;
@@ -13,6 +14,7 @@ import com.valanse.valanse.repository.DailyVoteParticipationRepository;
 import com.valanse.valanse.repository.DailyVoteRepository;
 import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.VoteRepository;
+import com.valanse.valanse.service.StreakService.DailyVoteStreakService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -42,6 +44,7 @@ public class DailyVoteQueryService {
     private final DailyVoteParticipationService participationService;
     private final MemberBlockRepository memberBlockRepository;
     private final VoteRepository voteRepository;
+    private final DailyVoteStreakService streakService;
     private final Clock clock;
 
     /**
@@ -101,6 +104,8 @@ public class DailyVoteQueryService {
                 .map(y -> toSummary(y, memberId))
                 .orElse(null);
 
+        DailyVoteStreak myStreak = memberId == null ? null : streakService.status(memberId, today, List.of());
+
         return DailyVoteTodayResponse.builder()
                 .date(today.toString())
                 .endsAt(today.plusDays(1).atStartOfDay(clock.getZone()).toOffsetDateTime())
@@ -115,6 +120,7 @@ public class DailyVoteQueryService {
                 .authorBlockedByMe(blocked)
                 .my(my)
                 .yesterday(yesterday)
+                .myStreak(myStreak)
                 .build();
     }
 

@@ -8,13 +8,17 @@ import com.valanse.valanse.domain.enums.PointType;
 import com.valanse.valanse.domain.mapping.MemberVoteOption;
 import com.valanse.valanse.dto.DailyVote.DailyVoteReward;
 import com.valanse.valanse.dto.DailyVote.DailyVoteStatus;
+import com.valanse.valanse.dto.DailyVote.DailyVoteStreak;
+import com.valanse.valanse.dto.DailyVote.DailyVoteStreak.StreakRewardItem;
 import com.valanse.valanse.dto.DailyVote.DailyVoteTally;
+import com.valanse.valanse.dto.DailyVote.ParticipationResult;
 import com.valanse.valanse.dto.Vote.VoteCancleResponseDto;
 import com.valanse.valanse.repository.*;
 import com.valanse.valanse.service.DailyVoteService.DailyVoteLifecycleService;
 import com.valanse.valanse.service.DailyVoteService.DailyVoteParticipationService;
 import com.valanse.valanse.service.PointService.PointService;
 import com.valanse.valanse.service.StorageService.StorageService;
+import com.valanse.valanse.service.StreakService.DailyVoteStreakService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +57,7 @@ class VoteServiceImplDailyTest {
     @Mock private Clock clock;
     @Mock private DailyVoteParticipationService dailyVoteParticipationService;
     @Mock private DailyVoteLifecycleService dailyVoteLifecycleService;
+    @Mock private DailyVoteStreakService dailyVoteStreakService;
 
     private static final Long MEMBER_ID = 1L;
     private static final Long VOTE_ID = 10L;
@@ -105,6 +111,7 @@ class VoteServiceImplDailyTest {
         verify(pointService).givePoint(99L, PointType.POST_VOTED);
         verify(dailyVoteParticipationService).findTodayFor(VOTE_ID);
         verifyNoMoreInteractions(dailyVoteParticipationService);
+        verifyNoInteractions(dailyVoteStreakService);
     }
 
     @Test
@@ -114,8 +121,8 @@ class VoteServiceImplDailyTest {
         MemberVoteOption mvo = MemberVoteOption.builder().member(member).vote(vote).voteOption(optionA).build();
         when(memberVoteOptionRepository.findByMemberIdAndVoteId(MEMBER_ID, VOTE_ID)).thenReturn(Optional.of(mvo));
         when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(false);
-        when(dailyVoteParticipationService.participate(today, member, OPTION_A_ID))
-                .thenReturn(new DailyVoteReward(3, false));
+        when(dailyVoteParticipationService.participateWithStreak(today, member, OPTION_A_ID))
+                .thenReturn(new ParticipationResult(new DailyVoteReward(3, false), List.of()));
         when(dailyVoteParticipationService.tally(today)).thenReturn(new DailyVoteTally(1, 0));
 
         VoteCancleResponseDto result = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_A_ID);
@@ -126,7 +133,7 @@ class VoteServiceImplDailyTest {
         assertThat(optionA.getVoteCount()).isEqualTo(3);
         assertThat(mvo.getVoteOption()).isSameAs(optionA);
         verify(memberVoteOptionRepository, never()).delete(any(MemberVoteOption.class));
-        verify(dailyVoteParticipationService, times(1)).participate(today, member, OPTION_A_ID);
+        verify(dailyVoteParticipationService, times(1)).participateWithStreak(today, member, OPTION_A_ID);
         verify(dailyVoteParticipationService, never()).updateCurrentOption(any(), anyLong(), any());
         verify(pointService, never()).givePoint(any(), any());
     }
@@ -138,8 +145,8 @@ class VoteServiceImplDailyTest {
         MemberVoteOption mvo = MemberVoteOption.builder().member(member).vote(vote).voteOption(optionA).build();
         when(memberVoteOptionRepository.findByMemberIdAndVoteId(MEMBER_ID, VOTE_ID)).thenReturn(Optional.of(mvo));
         when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(false);
-        when(dailyVoteParticipationService.participate(today, member, OPTION_B_ID))
-                .thenReturn(new DailyVoteReward(3, false));
+        when(dailyVoteParticipationService.participateWithStreak(today, member, OPTION_B_ID))
+                .thenReturn(new ParticipationResult(new DailyVoteReward(3, false), List.of()));
         when(dailyVoteParticipationService.tally(today)).thenReturn(new DailyVoteTally(0, 1));
 
         VoteCancleResponseDto result = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_B_ID);
@@ -150,7 +157,7 @@ class VoteServiceImplDailyTest {
         assertThat(optionA.getVoteCount()).isEqualTo(2);
         assertThat(mvo.getVoteOption()).isSameAs(optionB);
         verify(memberVoteOptionRepository, never()).delete(any(MemberVoteOption.class));
-        verify(dailyVoteParticipationService, times(1)).participate(today, member, OPTION_B_ID);
+        verify(dailyVoteParticipationService, times(1)).participateWithStreak(today, member, OPTION_B_ID);
         verify(dailyVoteParticipationService, never()).updateCurrentOption(any(), anyLong(), any());
     }
 
@@ -164,18 +171,20 @@ class VoteServiceImplDailyTest {
         when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(true);
         when(dailyVoteParticipationService.tally(today))
                 .thenReturn(new DailyVoteTally(0, 0), new DailyVoteTally(1, 0));
+        DailyVoteStreak streak = new DailyVoteStreak(1, true, new DailyVoteStreak.Next(3, 5, null), List.of());
+        when(dailyVoteStreakService.status(MEMBER_ID, today.getVoteDate(), List.of())).thenReturn(streak);
 
         VoteCancleResponseDto cancel = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_A_ID);
         VoteCancleResponseDto revote = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_A_ID);
 
         assertThat(cancel.isVoted()).isFalse();
         assertThat(cancel.getTotalVoteCount()).isEqualTo(6);
-        assertThat(cancel.getDaily()).isEqualTo(new DailyVoteStatus(new DailyVoteReward(0, true), new DailyVoteTally(0, 0)));
+        assertThat(cancel.getDaily()).isEqualTo(new DailyVoteStatus(new DailyVoteReward(0, true), new DailyVoteTally(0, 0), streak));
         assertThat(revote.isVoted()).isTrue();
         assertThat(revote.getTotalVoteCount()).isEqualTo(7);
-        assertThat(revote.getDaily()).isEqualTo(new DailyVoteStatus(new DailyVoteReward(0, true), new DailyVoteTally(1, 0)));
+        assertThat(revote.getDaily()).isEqualTo(new DailyVoteStatus(new DailyVoteReward(0, true), new DailyVoteTally(1, 0), streak));
         verify(memberVoteOptionRepository, times(1)).delete(mvo);
-        verify(dailyVoteParticipationService, never()).participate(any(), any(), any());
+        verify(dailyVoteParticipationService, never()).participateWithStreak(any(), any(), any());
 
         InOrder inOrder = inOrder(dailyVoteParticipationService);
         inOrder.verify(dailyVoteParticipationService).updateCurrentOption(today, MEMBER_ID, null);
@@ -188,14 +197,14 @@ class VoteServiceImplDailyTest {
         stubToday();
         when(memberVoteOptionRepository.findByMemberIdAndVoteId(MEMBER_ID, VOTE_ID)).thenReturn(Optional.empty());
         when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(false);
-        when(dailyVoteParticipationService.participate(today, member, OPTION_A_ID))
-                .thenReturn(new DailyVoteReward(3, false));
+        when(dailyVoteParticipationService.participateWithStreak(today, member, OPTION_A_ID))
+                .thenReturn(new ParticipationResult(new DailyVoteReward(3, false), List.of()));
         when(dailyVoteParticipationService.tally(today)).thenReturn(new DailyVoteTally(1, 0));
 
         voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_A_ID);
 
         verify(dailyVoteParticipationService).findTodayFor(VOTE_ID);
-        verify(dailyVoteParticipationService).participate(same(today), same(member), eq(OPTION_A_ID));
+        verify(dailyVoteParticipationService).participateWithStreak(same(today), same(member), eq(OPTION_A_ID));
         verifyNoInteractions(clock);
     }
 
@@ -205,8 +214,8 @@ class VoteServiceImplDailyTest {
         stubToday();
         when(memberVoteOptionRepository.findByMemberIdAndVoteId(MEMBER_ID, VOTE_ID)).thenReturn(Optional.empty());
         when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(false);
-        when(dailyVoteParticipationService.participate(today, member, OPTION_B_ID))
-                .thenReturn(new DailyVoteReward(3, false));
+        when(dailyVoteParticipationService.participateWithStreak(today, member, OPTION_B_ID))
+                .thenReturn(new ParticipationResult(new DailyVoteReward(3, false), List.of()));
         when(dailyVoteParticipationService.tally(today)).thenReturn(new DailyVoteTally(5, 2));
 
         VoteCancleResponseDto result = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_B_ID);
@@ -219,7 +228,28 @@ class VoteServiceImplDailyTest {
         verify(pointService).givePoint(99L, PointType.POST_VOTED);
 
         InOrder inOrder = inOrder(dailyVoteParticipationService);
-        inOrder.verify(dailyVoteParticipationService).participate(today, member, OPTION_B_ID);
+        inOrder.verify(dailyVoteParticipationService).participateWithStreak(today, member, OPTION_B_ID);
         inOrder.verify(dailyVoteParticipationService).tally(today);
+    }
+
+    @Test
+    @DisplayName("오늘의 게임 첫 참여로 받은 연속 보상이 응답 daily.streak 에 담긴다")
+    void 첫참여_연속보상이_daily_streak에_담긴다() {
+        stubToday();
+        when(memberVoteOptionRepository.findByMemberIdAndVoteId(MEMBER_ID, VOTE_ID)).thenReturn(Optional.empty());
+        when(dailyVoteParticipationService.hasParticipated(today, MEMBER_ID)).thenReturn(false);
+        List<StreakRewardItem> rewarded = List.of(new StreakRewardItem("DAILY_VOTE_7", 10, "꾸준한 밸런서"));
+        when(dailyVoteParticipationService.participateWithStreak(today, member, OPTION_A_ID))
+                .thenReturn(new ParticipationResult(new DailyVoteReward(3, false), rewarded));
+        when(dailyVoteParticipationService.tally(today)).thenReturn(new DailyVoteTally(1, 0));
+        DailyVoteStreak streak = new DailyVoteStreak(7, true, new DailyVoteStreak.Next(30, 30, "밸런스 개근상"), rewarded);
+        when(dailyVoteStreakService.status(MEMBER_ID, today.getVoteDate(), rewarded)).thenReturn(streak);
+
+        VoteCancleResponseDto result = voteService.processVote(MEMBER_ID, VOTE_ID, OPTION_A_ID);
+
+        assertThat(result.getDaily().streak()).isEqualTo(streak);
+        InOrder inOrder = inOrder(dailyVoteParticipationService, dailyVoteStreakService);
+        inOrder.verify(dailyVoteParticipationService).participateWithStreak(today, member, OPTION_A_ID);
+        inOrder.verify(dailyVoteStreakService).status(MEMBER_ID, today.getVoteDate(), rewarded);
     }
 }

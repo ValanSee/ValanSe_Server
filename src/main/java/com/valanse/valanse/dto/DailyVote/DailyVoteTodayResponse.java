@@ -23,6 +23,8 @@ public class DailyVoteTodayResponse {
     private Boolean authorBlockedByMe;
     private MyParticipation my;
     private DailyVoteSummary yesterday;
+    /** 로그인한 회원의 연속 참여 현황입니다. 비로그인이면 null 입니다. */
+    private DailyVoteStreak myStreak;
 
     @Getter
     @Builder
