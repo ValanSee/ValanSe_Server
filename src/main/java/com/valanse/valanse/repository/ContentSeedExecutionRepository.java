@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 주간 콘텐츠 시드 실행 계획 행을 조회하고 선점하는 리포지토리 코드입니다.
@@ -69,4 +70,92 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
             @Param("now") LocalDateTime now,
             @Param("claimedBefore") LocalDateTime claimedBefore
     );
+
+    /**
+     * 최종 저장의 완료 전이. 토큰 일치와 {@code status = 'RUNNING'} 가드를 함께 걸어,
+     * 재선점으로 토큰이 바뀐 행(옛 토큰)과 취소된 행(RUNNING 아님)을 모두 거부합니다.
+     * 영향 행이 0이면 호출자가 저장 트랜잭션 전체를 롤백해야 합니다 — 그래야 늦게 돌아온 작업자의 콘텐츠가 영속되지 않습니다.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE content_seed_execution
+               SET status = 'COMPLETED',
+                   result_entity_id = :resultEntityId
+             WHERE id = :id
+               AND claim_token = :claimToken
+               AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int completeClaimed(
+            @Param("id") Long id,
+            @Param("claimToken") String claimToken,
+            @Param("resultEntityId") Long resultEntityId
+    );
+
+    /**
+     * 만료 주차 행 취소. 취소하면서 {@code claim_token} 을 재발급해, 그 행을 선점한 채 돌아온 작업자의 저장을 거부합니다.
+     * {@code status IN ('PENDING','RUNNING')} 조건부이므로 계획 생성기와 디스패처가 같은 행을 중복 취소해도 영향 행 0으로 무해합니다.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE content_seed_execution
+               SET status = 'CANCELLED',
+                   claim_token = :claimToken
+             WHERE id = :id
+               AND status IN ('PENDING', 'RUNNING')
+            """, nativeQuery = true)
+    int cancel(@Param("id") Long id, @Param("claimToken") String claimToken);
+
+    /**
+     * 실패한 행의 재시도 예약. 그 자리에서 대기하지 않고 상태를 PENDING 으로 되돌려 다음 틱이 자연스럽게 다시 집게 합니다.
+     * 토큰을 비워 두므로 실패한 시도가 뒤늦게 완료 전이를 시도해도 거부됩니다.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE content_seed_execution
+               SET status = 'PENDING',
+                   next_attempt_at = :nextAttemptAt,
+                   claim_token = NULL
+             WHERE id = :id
+               AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int scheduleRetry(@Param("id") Long id, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+
+    /** 재시도 예산(최초 1 + 재시도 2 = 3회)을 소진한 행을 최종 실패로 종료합니다. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE content_seed_execution
+               SET status = 'FAILED',
+                   claim_token = NULL
+             WHERE id = :id
+               AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int markFailed(@Param("id") Long id);
+
+    /**
+     * 디스패처의 신규 선점 후보 1건 — 예약 시각이 지나고 재시도 대기도 끝난 PENDING 행 중 가장 오래된 행입니다.
+     * 한 틱에 1건만 처리하므로 조회도 1건으로 제한합니다.
+     */
+    @Query(value = """
+            SELECT * FROM content_seed_execution
+             WHERE status = 'PENDING'
+               AND scheduled_at <= :now
+               AND (next_attempt_at IS NULL OR next_attempt_at <= :now)
+             ORDER BY scheduled_at ASC
+             LIMIT 1
+            """, nativeQuery = true)
+    Optional<ContentSeedExecution> findNextPending(@Param("now") LocalDateTime now);
+
+    /**
+     * 디스패처의 재선점 후보 1건 — {@code claimed_at} 이 타임아웃을 넘긴 RUNNING 행 중 가장 오래된 행입니다.
+     *
+     * @param claimedBefore 이 시각 이전에 선점된 행만 후보(= now - 타임아웃)
+     */
+    @Query(value = """
+            SELECT * FROM content_seed_execution
+             WHERE status = 'RUNNING'
+               AND claimed_at < :claimedBefore
+             ORDER BY claimed_at ASC
+             LIMIT 1
+            """, nativeQuery = true)
+    Optional<ContentSeedExecution> findNextTimedOutRunning(@Param("claimedBefore") LocalDateTime claimedBefore);
 }

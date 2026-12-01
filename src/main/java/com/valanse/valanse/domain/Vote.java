@@ -79,6 +79,14 @@ public class Vote extends BaseEntity {
     @Column(name = "content_seed_execution_id")
     private Long contentSeedExecutionId;
 
+    /**
+     * 자동 주간 시드의 실행 건 id 를 새깁니다. DB UNIQUE 제약이 같은 실행 건의 중복 저장을 막는 최후 방어선이 되므로,
+     * 자동 단건 저장 경로만 호출합니다 — 사용자 작성 글과 관리자 수동 실행 결과는 NULL 로 남습니다.
+     */
+    public void markContentSeedExecution(Long contentSeedExecutionId) {
+        this.contentSeedExecutionId = contentSeedExecutionId;
+    }
+
     // 추가
 
     // totalVoteCount에 대한 Setter 추가
