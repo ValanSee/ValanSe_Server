@@ -1,5 +1,6 @@
 package com.valanse.valanse.service.ContentSeedService;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -12,6 +13,10 @@ class ContentQualityGateTest {
 
     private GeneratedPost validPost() {
         return new GeneratedPost("치킨 vs 피자", "저녁 뭐 먹지 고민이야", "치킨", "피자", GeneratableVoteCategory.FOOD, null);
+    }
+
+    private RecentPost recentPost(String title, String optionA, String optionB) {
+        return new RecentPost(title, GeneratableVoteCategory.FOOD, optionA, optionB);
     }
 
     private GeneratedInteraction validInteraction() {
@@ -61,6 +66,76 @@ class ContentQualityGateTest {
 
         assertThat(result.passed()).isFalse();
         assertThat(result.reasons()).anyMatch(r -> r.contains("중복된 제목"));
+    }
+
+    @Test
+    @DisplayName("A/B 순서만 뒤바뀐 동일한 선택지 조합은 거절된다 (AC-013)")
+    void 선택지_조합이_순서만_다르면_거절된다() {
+        // 최근 글은 (짜장면, 짬뽕), 생성된 글은 (짬뽕, 짜장면) - 제목은 완전히 다르다.
+        GeneratedPost post = new GeneratedPost("점심 고민", "오늘 뭐 먹지", "짬뽕", "짜장면",
+                GeneratableVoteCategory.FOOD, null);
+
+        QualityCheckResult result = gate.validatePost(post, List.of("점심 뭐 먹을까"),
+                List.of(recentPost("짜장면 vs 짬뽕", "짜장면", "짬뽕")));
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.reasons()).anyMatch(r -> r.contains("선택지 조합"));
+    }
+
+    @Test
+    @DisplayName("같은 트렌드를 다루더라도 선택지 내용이 충분히 다르면 통과한다 (AC-013)")
+    void 같은_트렌드라도_선택지_내용이_다르면_통과한다() {
+        // 두 글 모두 "겨울 제주 여행" 트렌드를 다루지만 묻는 선택이 서로 다르다.
+        GeneratedPost post = new GeneratedPost("겨울 제주 숙소", "어디서 잘까", "호텔", "게스트하우스",
+                GeneratableVoteCategory.ETC, null);
+
+        QualityCheckResult result = gate.validatePost(post, List.of("겨울 제주 교통"),
+                List.of(recentPost("겨울 제주 교통", "렌터카", "버스")));
+
+        assertThat(result.passed()).isTrue();
+        assertThat(result.reasons()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("선택지 조합 정규화는 순서·공백·특수문자·대소문자를 무시한다 (AC-013)")
+    void 선택지_조합_정규화는_순서와_표기_차이를_무시한다() {
+        assertThat(gate.normalizeOptionPair(" 치킨!! ", "Pizza"))
+                .isEqualTo(gate.normalizeOptionPair("pizza", "치킨"));
+        assertThat(gate.normalizeOptionPair("치킨", "피자"))
+                .isNotEqualTo(gate.normalizeOptionPair("치킨", "떡볶이"));
+    }
+
+    @Test
+    @DisplayName("이어 붙인 글자가 같아도 선택지 경계가 다르면 다른 조합으로 본다 - 구분자 없이 합치면 충돌한다")
+    void 선택지_경계가_다르면_다른_조합이다() {
+        assertThat(gate.normalizeOptionPair("가나", "다"))
+                .isNotEqualTo(gate.normalizeOptionPair("가", "나다"));
+    }
+
+    @Test
+    @DisplayName("선택지 조합이 겹치지 않는 최근 글만 있으면 통과한다 (AC-013)")
+    void 선택지_조합이_겹치지_않으면_통과한다() {
+        boolean duplicate = gate.isDuplicateOptionPair("호텔", "게스트하우스",
+                List.of(recentPost("겨울 제주 교통", "렌터카", "버스")));
+
+        assertThat(duplicate).isFalse();
+    }
+
+    @Test
+    @DisplayName("선택지가 없는 최근 글은 조합 비교에서 건너뛴다 - 선택지 2개가 아닌 과거 글이 섞여도 터지지 않는다")
+    void 선택지_정보가_없는_최근_글은_조합_비교에서_제외된다() {
+        boolean duplicate = gate.isDuplicateOptionPair("호텔", "게스트하우스",
+                List.of(new RecentPost("선택지 없는 글", GeneratableVoteCategory.ETC)));
+
+        assertThat(duplicate).isFalse();
+    }
+
+    @Test
+    @DisplayName("2-인자 validatePost는 선택지 조합 비교를 수행하지 않는다 - 배치 경로 하위 호환")
+    void 최근_글_없이_호출하면_선택지_조합_비교를_하지_않는다() {
+        QualityCheckResult result = gate.validatePost(validPost(), List.of("다른 제목"));
+
+        assertThat(result.passed()).isTrue();
     }
 
     @Test

@@ -55,6 +55,15 @@ public class ContentSeedProperties {
     @Positive
     private int maxCommentsPerVote = 2;
 
+    // 주간 계획에서 트렌드 키워드를 시도할 게시글 수의 상한. 0이면 트렌드 시도를 하지 않고,
+    // 주당 게시글 수보다 크게 두면 게시글 수로 자연 포화한다.
+    @PositiveOrZero
+    private int trendPostsPerWeek = 2;
+
+    // 의미상 중복 AI 체크(D11) 사용 여부. 실행 건당 추가 API 호출 1회가 들고 판정이 비결정적이므로
+    // 비용·지연이 문제가 되면 이 플래그로 끌 수 있다. 꺼도 기계적 중복 검사는 그대로 동작한다.
+    private boolean semanticDuplicateCheckEnabled = true;
+
     private String frontendBaseUrl = "";
 
     private final Pricing pricing = new Pricing();
@@ -153,6 +162,22 @@ public class ContentSeedProperties {
 
     public void setMaxCommentsPerVote(int maxCommentsPerVote) {
         this.maxCommentsPerVote = maxCommentsPerVote;
+    }
+
+    public int getTrendPostsPerWeek() {
+        return trendPostsPerWeek;
+    }
+
+    public void setTrendPostsPerWeek(int trendPostsPerWeek) {
+        this.trendPostsPerWeek = trendPostsPerWeek;
+    }
+
+    public boolean isSemanticDuplicateCheckEnabled() {
+        return semanticDuplicateCheckEnabled;
+    }
+
+    public void setSemanticDuplicateCheckEnabled(boolean semanticDuplicateCheckEnabled) {
+        this.semanticDuplicateCheckEnabled = semanticDuplicateCheckEnabled;
     }
 
     public String getFrontendBaseUrl() {
