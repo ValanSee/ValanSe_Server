@@ -72,9 +72,51 @@ plan_audit_iter1_fixes: critical 5 (취소 행 토큰 되살림 가드 / #351 Lo
   - 단건 생성 경로(`ContentSeedSingleItemRunner`)는 이음부와 자리 표시 구현체까지만 두었다 — 실제 생성 로직은 M4. 자리 표시 구현체는 `UnsupportedOperationException` 을 던져, 생성 경로 없이 디스패처가 켜진 상태가 재시도 예산과 FAILED 전이로 드러나게 했다(`content-seed.enabled` 기본값 false 이므로 현재 틱은 아무 행도 집지 않는다).
   - `@Scheduled` 1분 cron 과 ShedLock 어노테이션의 **런타임** 동작(실제 1분 간격 발화, 수동 실행 락 점유 중 디스패처 틱 수행)은 어노테이션 값 단정까지만 검증했다 — 실제 동시 점유 상황 측정은 M6.
 
+### M3 — 주간 계획 생성기와 봇 배정 (D6, D7, D12)
+
+| 항목 | Status | 검증 명령 | 관측 출력 |
+|------|--------|-----------|-----------|
+| AC-001 — 게시글 5 + 댓글 15 = 독립 실행 행 20개 | PASS | `./gradlew test --tests '...ContentSeedWeeklyPlannerTest'` | `[PASS] 게시글 5건 + 댓글 15건이 각각 독립된 실행 행 20개로 저장된다 (AC-001) (0.009s)` |
+| AC-001 — 모든 `scheduled_at` 이 계획 생성 시각보다 미래 (밀린 행 0개) | PASS | 위와 같음 | `[PASS] 20개 행의 예약 시각이 모두 계획 생성 시각보다 미래다 - 태어날 때 이미 밀린 행이 0개 (AC-001) (0.004s)` |
+| AC-002 — 게시글 `distinct(date) == 5`, 댓글 `distinct(date) >= 3` | PASS | 위와 같음 | `[PASS] 게시글 5건의 날짜가 서로 모두 다르고 댓글 15건은 서로 다른 날짜 3개 이상에 분산된다 (AC-002) (0.002s)` |
+| AC-003 — 재기동 시 재추첨 없음 (`saveAll` 1회만) | PASS | 위와 같음 | `[PASS] 이번 주 계획이 이미 있으면 다시 기동해도 재추첨하지 않는다 (AC-003) (0.003s)` |
+| AC-003 — 2회차 기동 뒤 `scheduled_at` · `bot_member_id` 불변 | PASS | 위와 같음 | `[PASS] 재추첨이 없으므로 두 번째 기동 뒤에도 예약 시각·담당 봇이 그대로다 (AC-003) (0.004s)` |
+| AC-004 — 봇별 게시글 1건 / 댓글 3건 (계획 생성기 경로) | PASS | 위와 같음 | `[PASS] 활성 봇 5명이면 게시글은 봇별 1건, 댓글은 봇별 3건 배정된다 (AC-004) (0.002s)` |
+| AC-004 — K주(K=10) 셔플 임계: 예약 시각 순 봇 ID 수열 상이값 ≥ 2 | PASS | 위와 같음 | `[PASS] K주(K=10) 시뮬레이션에서 예약 시각 순 봇 ID 수열이 2개 이상으로 관측된다 (AC-004) (0.008s)` |
+| AC-004 — 봇별 배정 수 (셀렉터 단위: 1건 / 3건) | PASS | `./gradlew test --tests '...BotAccountSelectorTest'` | `[PASS] 배정_수가_봇_수와_같으면_봇별_정확히_1건씩_배정한다() (0.002s)`, `[PASS] 배정_수가_봇_수의_배수면_봇별_같은_건수를_배정한다() (0.005s)` |
+| AC-004 — 셀렉터 셔플 임계 (K회 관측 상이값 ≥ 2) | PASS | 위와 같음 | `[PASS] 호출마다_배정_순서가_고정되지_않는다_K회_관측_상이값_2개_이상() (0.005s)` |
+| D6 step 1 — 지난주 미완료 행 취소 + 행별 `claim_token` 재발급 | PASS | `...ContentSeedWeeklyPlannerTest` | `[PASS] 지난주 미완료 행을 새 claim_token과 함께 취소한다 (D6 step 1 / D3 보조 방어선) (0.004s)` |
+| D6 step 1 — 취소 대상 상태 집합이 `PENDING`·`RUNNING` 뿐 (중복 취소 0행 무해 전제) | PASS | 위와 같음 | `[PASS] 취소 대상을 조회할 때 PENDING·RUNNING 만 대상으로 삼는다 (중복 취소가 0행 무해해지는 전제) (0.002s)` |
+| D6 step 3 — 지난 주차 요약 1회 발행 | PASS | 위와 같음 | `[PASS] 지난 주차 요약 이벤트를 한 번 발행한다 - 재시도 없는 쏘고 끝 (D6 step 3) (0.001s)`, `[PASS] 이미 계획된 주차에는 요약을 다시 발행하지 않는다 - 재기동 시 중복 알림 방지 (0.002s)` |
+| D6 step 3 — 발송 실패가 전파되지 않음 (fire-and-forget) | PASS | `./gradlew test --tests '...ContentSeedWeeklySummaryEventListenerTest'` | `[PASS] Discord 전송 실패가 이벤트 처리 밖으로 전파되지 않는다 (0.666s)`, `[PASS] 주간 요약 이벤트를 Discord 클라이언트에 전달한다 (0.007s)` |
+| D6 — 예약 시각이 그 주(월~일) 범위를 벗어나지 않음 | PASS | `...ContentSeedWeeklyPlannerTest` | `[PASS] 예약 시각이 그 주(월~일) 범위를 벗어나지 않는다 (0.003s)` |
+| D1 — 게시글 5건 중 정확히 1건만 `is_controversial_post` | PASS | 위와 같음 | `[PASS] 게시글 5건 중 정확히 1건만 논쟁적 주제 플래그를 갖는다 (0.002s)` |
+| D6 — cron 자리 교체: 스케줄러가 계획 생성기를 호출 | PASS | `./gradlew test --tests '...ContentSeedSchedulerTest'` | `[PASS] enabled이면_그_주의_실행_계획을_생성한다() (0.135s)`, `[PASS] 계획_생성_시각은_스케줄러의_Clock에서_읽는다() (0.002s)`, `[PASS] disabled이면_아무것도_실행하지_않는다() (0.001s)` |
+| D6 — 락 `contentSeedRun` 유지 (수동 실행과 상호 배제) | PASS | `./gradlew test --tests '...ContentSeedSchedulerLockIntegrationTest' --tests '...ContentSeedAdminSchedulerLockIntegrationTest'` | `[PASS] 두_인스턴스가_같은_락을_두고_경쟁하면_한_번만_실행된다() (0.009s)`, `[PASS] 자동_스케줄이_실행_중이면_관리자_수동_실행은_409를_반환한다() (0.011s)`, `[PASS] 자동_스케줄이_실행_중이면_관리자_댓글_전용_수동_실행은_409를_반환한다() (0.083s)` |
+| AC-015 비회귀 — `BotAccountSelector` 기존 메서드 보존 | PASS | `git diff c62a979 -- BotAccountSelector.java \| grep -c '^-[^-]'` + `...BotAccountSelectorTest` | 삭제 라인 `0` (순수 추가), 기존 테스트 7건 전부 PASS (`같은_주_안에서는…`, `다음_주_선택_조합…`, `최소_52주_시뮬레이션…`, `botsPerRun이_봇_수_이상…`, `활성_봇이_없으면_빈_목록…`, `한_주의_선택_안에서는…`, `연말_연초_경계…`) |
+| AC-015 비회귀 — `runAndNotify` / `orchestrator.run()` 무변경 | PASS | `git diff --numstat c62a979 -- ContentSeedRunner.java ContentSeedOrchestrator.java` | 출력 없음 (두 파일 모두 변경 0) — 관리자 수동 전체 실행 경로는 그대로 두 메서드를 직접 호출한다 |
+| 전체 스위트 비회귀 | PASS (단, 아래 플래키 관측 참조) | `./gradlew test` (2회 실측) | 2회차: `BUILD SUCCESSFUL in 5m 27s` — `tests=670 failures=0 errors=0 skipped=0` (M2 시점 647 → 670, 신규 23건). **1회차에서는 같은 트리로 `670 tests completed, 40 failed` 를 관측했다** — 기존 공유 H2 테스트 격리 취약성(아래 Gap 참조), M3 로직과 무관 |
+
+- RED 증거 (구현 전, 스텁 상태에서 캡처): `27 tests completed, 17 failed`
+  - `ContentSeedWeeklyPlannerTest` 13건 전부 실패 — `org.mockito.exceptions.verification.WantedButNotInvoked` (`saveAll` / `cancel` / `findByWeekStartLessThanAndStatusIn` / `publishEvent` 미호출)
+  - `BotAccountSelectorTest` 신규 4건 실패 — `java.lang.AssertionError at BotAccountSelectorTest.java:198` 등 (`assignBotsEvenly` 스텁이 빈 목록 반환)
+- 설계 메모 — 후보 구간의 시작: `candidateDates` / `slotLowerBound` 가 후보 구간을 `[계획 생성 시각 + 1분, 그 주 일요일 23:59]` 로 잡는다. "그 주 월요일 00:00" 으로 잡으면 월 04:00 계획 생성 시 00:00~04:00 슬롯이 태어나는 순간 과거가 되어 디스패처 첫 틱에 전부 집혀 가고, 주중 분산이라는 목적 자체가 깨진다(REQ-003 / plan.md §D).
+- 설계 메모 — 멱등 판정의 조기 반환 위치: `existsByWeekStart` 가 true 면 취소·저장·요약 발송을 모두 건너뛴다. 그 주의 첫 기동에서 이미 지난주 취소가 끝났으므로 재기동 시 취소를 다시 시도할 이유가 없고, 조기 반환이 요약 알림의 주당 1회 성질까지 함께 보장한다.
+- 설계 메모 — 취소를 행별로 호출하는 이유: 일괄 UPDATE 로 한 토큰을 공유시키면 여러 행이 같은 `claim_token` 을 갖게 되어 fencing 의미가 사라진다. 주당 20행 이하이므로 행별 `cancel(id, newToken)` 호출 비용은 무시할 수 있다.
+- 범위 메모 — `is_trend_attempt`: M3 계획 생성에서는 전부 `false` 로 둔다. 트렌드 시도 행의 무작위 지정은 주간 상한 설정(`ContentSeedProperties`)과 같은 커밋에서 켜야 상한이 실제로 걸리므로 M4 범위다. `is_controversial_post` 는 엔티티가 non-null 이고 "5건 중 1건" 이 계획 시점 결정이므로 M3 에서 지정했다(프롬프트 분기는 M4).
+- 범위 메모 — 기존 스케줄러 테스트 2종 갱신: `ContentSeedSchedulerTest` 와 `ContentSeedSchedulerLockIntegrationTest` 의 검증 대상 협력자를 오케스트레이터에서 계획 생성기로 바꿨다. D6 가 이 cron 자리의 작업 내용을 "배치 전체 생성" → "주간 계획 생성" 으로 바꾸도록 명시했으므로, 옛 기대값(`runner.runAndNotify("SCHEDULED")`)은 더 이상 유효한 행동 계약이 아니다. `ContentSeedAdminSchedulerLockIntegrationTest` 도 같은 이유로 락을 점유한 채 붙잡아 둘 대상만 바꿨고, 검증 대상(두 락 획득 메커니즘의 상호 배제)은 그대로다.
+- 미검증(Gap):
+  - 실제 콘텐츠 생성은 이 계획 생성기의 책임이 아니다 — 계획 행만 저장하며, 단건 생성 경로는 M4 범위다(현재 `ContentSeedSingleItemRunnerPlaceholder`).
+  - AC-003 을 **DB 왕복으로** 측정하지 않았다. 멱등은 `existsByWeekStart` 분기와 `saveAll` 호출 횟수(단위 수준)로 단정했고, 실제 재기동 시나리오(컨텍스트 재시작 후 행 보존)는 M6 범위다.
+  - 지난주 취소의 **실제 DB 영향 행 수**를 측정하지 않았다. 취소 호출과 토큰 재발급은 목으로 단정했고, 조건부 UPDATE 의 실제 0행/1행 동작은 M2 의 `ContentSeedExecutionGuardRepositoryTest` 가 이미 리포지토리 수준에서 검증했다. 계획 생성기 ↔ 디스패처 이중 취소의 통합 검증은 M6 범위.
+  - 봇 수가 5명이 아닐 때의 분배는 "건수 차이 ≤ 1"(셀렉터 단위)까지만 검증했다 — 최적 공정성은 AC 대상이 아니다(spec.md §4 Out of Scope).
+  - `@Scheduled` cron 의 **런타임** 발화(실제 월 04:00 Asia/Seoul 트리거)는 어노테이션 값 유지까지만 확인했다 — 실제 시각 발화 측정은 범위 밖.
+  - 주간 요약의 Discord **임베드 렌더 결과**(payload 모양)는 단정하지 않았다. 리스너가 클라이언트에 이벤트를 넘기는 것과 실패 비전파까지만 검증했다.
+  - **전체 스위트의 간헐 실패(기존 취약성, M3 범위 밖 — M6 후보)**: 같은 트리에서 `./gradlew test` 를 2회 돌려 1회는 `670 tests completed, 40 failed`, 1회는 `failures=0` 을 관측했다. 실패한 5개 클래스(`ConcurrencyIntegrityTest` 10, `ContentSeedCandidateQueryServiceTest` 17, `ContentSeedAutomaticPersistenceTest` 6, `ContentSeedPersistenceServiceTest` 4, `AnalyticsServiceImplTest` 3)는 **전부 M3 가 손대지 않은 기존 클래스**이며, 실패 메시지도 전부 `delete from member` 의 FK 위반(`MEMBER_PROFILE` / `DAILY_VOTE_PARTICIPATION` / `POINT_HISTORY`)과 `MemberProfile#83` 낙관적 락 충돌 — 즉 **member 정리(cleanup) 경로**이고, M3 가 쓰는 행은 `content_seed_execution` 뿐이라 로직 교차점이 없다. 구조적 원인은 `application-test.yml` 의 `jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1` 로 **JVM 전체가 H2 인스턴스 1개를 모든 Spring 컨텍스트와 공유**하는데 정리는 클래스별 `deleteAllInBatch()` 순서에 의존하는 점이다. 이 취약성은 선행 사례가 있다 — 커밋 `5a9582f`("전체 테스트 스위트 회귀 2건 수정", 539개 중 3개 플래키로 실측)가 같은 `ConcurrencyIntegrityTest` 에서 같은 성질의 플래키를 이미 한 번 완화했다. 다만 M3 가 통합 테스트 2종의 `@MockBean` 구성을 바꿨고(오케스트레이터 → 계획 생성기) 이는 Spring **컨텍스트 캐시 키**를 바꿔 컨텍스트 생성 순서에 영향을 주므로, 잠재 결함을 **드러낼** 수는 있다(원인 제공은 아님). 근본 수정(테스트별 DB 격리 또는 정리 순서 보강)은 범위·리스크상 M3 에서 손대지 않았다 — 통합·회귀 밀스톤 M6 후보로 남긴다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_
+_<pending run-phase>_ — M1·M2·M3 완료, M4~M6 잔여. 이 신호는 run-phase 전체(M6 포함)가 끝난 뒤 채운다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
