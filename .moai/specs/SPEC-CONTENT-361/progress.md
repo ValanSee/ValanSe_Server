@@ -167,7 +167,71 @@ plan_audit_iter1_fixes: critical 5 (취소 행 토큰 되살림 가드 / #351 Lo
 
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_ — M1~M6 구현 완료. 이 신호는 run-phase 커밋 SHA 확정 후 채운다.
+```yaml
+run_complete_at: 2026-12-01
+run_status: audit-ready          # "감사 받을 준비가 됐다"는 선언이며 "감사를 통과했다"가 아니다. 미검증 항목은 아래 run_gaps 에 전부 열거한다
+run_commit_sha: a695e5c          # run-phase 최종 커밋(M6)
+run_branch: feat/#361-weekly-random-post-bot-author-diversity
+run_pushed: false                # 로컬 커밋만 — 푸시는 PR 단계(manager-git) 몫
+
+m1_to_mN_commit_strategy: 밀스톤당 커밋 1개 이상, Conventional Commits. M3 만 구현 커밋 + §E.2 증거 기록 커밋 2개
+run_phase_commits:
+  M1: 50f69ea  # feat — 실행 계획 스키마와 중복 저장 최후 방어선
+  M2: c62a979  # feat — 선점 토큰 가드와 디스패처
+  M3: 8d4e71c  # feat — 주간 계획 생성기와 봇 배정
+  M3_docs: b608e8b  # docs — §E.2 실행 증거 기록 + 전체 스위트 간헐 실패 관측 정정
+  M4: cfe5550  # feat — 단건 생성 경로와 논쟁적 플래그, 트렌드 상한
+  M5: da645a4  # feat — 중복 방지 보강
+  M6: a695e5c  # fix — 디스패처 상태 전이 트랜잭션 경계 + 통합·복구·회귀 테스트
+total_run_phase_files: 50        # `git diff --name-only 50f69ea^..HEAD -- src` → 50 (4809 insertions, 64 deletions)
+
+test_suite:
+  command: "./gradlew test" (1회차) → "./gradlew cleanTest test" (2회차, 캐시 무효화)
+  result: classes=120 tests=723 failures=0 errors=0 skipped=0  # 2회 독립 실행 모두 동일
+  baseline_delta: M5 기준선 710 → 723 (M6 신규 13건)
+
+ac_total: 16
+ac_fail_count: 0
+ac_pass_count: 16
+ac_pass_attributed: 12           # §E.2 에 검증 명령 + 관측 출력이 기록된 AC — AC-001~AC-010, AC-015, AC-016
+ac_pass_suite_green_only: 4      # AC-011·AC-012·AC-013·AC-014 — 담당 테스트 클래스는 그린(아래 측정)이나 §E.2 의 AC↔테스트 귀속 표가 없다
+m4_m5_class_measurement:         # 귀속 표 공백을 메우기 위해 M6 가 직접 재실행한 결과(클래스 수준, AC 매핑은 아님)
+  ContentSeedSingleItemGeneratorTest: tests=18 failures=0
+  ClaudeContentGeneratorTest: tests=19 failures=0
+  ContentQualityGateTest: tests=24 failures=0
+  SemanticDuplicateGuardTest: tests=5 failures=0
+  ContentSeedPropertiesTest: tests=8 failures=0
+
+preserve_list_post_run_count: 0 위반
+  # plan.md §A D4/D7 의 PRESERVE 대상이 모두 보존됐다: `saveBotPost`/`saveBotInteraction` 의 REQUIRES_NEW
+  # (M6 `ContentSeedManualRunCompatibilityTest` 가 리플렉션으로 단정), `BotAccountSelector` 기존 에폭 메서드 2종
+  # (동일 테스트 + M3 §E.2 의 `git diff` 삭제 라인 0), `ContentSeedRunner`/`ContentSeedOrchestrator.run()`
+  # (M3 §E.2 의 `git diff --numstat` 변경 0). M6 은 이 중 어느 것도 수정하지 않았다
+
+l44_pre_commit_fetch: NOT PERFORMED   # M6 커밋 전에 `git fetch origin main` 을 돌리지 않았다 — 절차 누락으로 기록한다
+l44_post_commit_fetch: "git fetch origin main && git rev-list --count --left-right origin/main...HEAD" → `0  10`
+  # 로컬이 10 커밋 앞서고 뒤처진 커밋 0 — 병행 세션 경합 없음. 사후 확인이므로 커밋 시점의 상태는 아니다
+
+new_warnings_or_lints_introduced: 1건 관측 (테스트 전용, 기준선 대비는 미측정)
+  observed: "Note: .../ContentSeedLostUpdateNonRegressionTest.java uses unchecked or unsafe operations."
+  caveat: 증분 컴파일(신규 테스트 5개 파일만 재컴파일)에서 이 파일이 지목됐다. 전체 재컴파일(`--rerun-tasks`)은
+    "Some input files use unchecked or unsafe operations." 로 집계만 남기므로, **M6 이전 기준선의 unchecked 경고
+    건수를 측정하지 않았다** — 따라서 "0 → 1 증가"라고 단정하지 않는다. 컴파일 오류 0, 테스트 실패 0
+cross_platform_build: N/A — Java 17 / Gradle 단일 JVM 타깃 프로젝트로, GOOS 류 교차 컴파일 개념이 없다
+coverage_measured: NO — 본 저장소에 jacoco 등 커버리지 플러그인이 설정돼 있지 않다(`build.gradle` 확인). 85% 임계는 측정 불가
+lint_measured: NO — checkstyle/spotless/pmd/sonar 모두 미설정. 커밋 시 ast-grep pre-commit 훅은
+  `sg` CLI 부재로 스킵됐다("ast-grep scan skipped: the sg CLI was not found, so no rules ran")
+```
+
+- **run-phase 중 발견·수정한 생산 결함 1건 (감사자 주목 지점)**: M6 첫 실행에서 `ContentSeedExecutionRepository` 의 `@Modifying` 상태 전이 6건에 트랜잭션 경계가 없어 **예약 건이 하나라도 있는 모든 디스패처 틱이 `TransactionRequiredException` 으로 실패**하는 상태가 드러났다 — 자동 디스패치 경로 전체가 동작하지 않았다. M2~M5 는 이 결함을 안고 "통과" 상태였고(단위 테스트가 리포지토리를 목으로 대체), M6 의 실제 DB 통합 테스트가 처음 드러냈다. 수정 내용과 RED 증거는 §E.2 M6 섹션 참조. **감사 시 이 결함이 왜 M2 단위 검증을 통과했는지(목 대체의 사각)가 가장 들여다볼 만한 지점이다.**
+- **run_gaps (감사 전 알려 두는 미검증 항목)**:
+  1. **테스트 서버 수동 확인 1건** — acceptance.md Definition of Done 마지막 항목. 실 서버 + 실 Claude API 키 필요로 자동화 범위 밖이며 머지 후 운영자 작업이다. 위 디스패처 결함 수정 때문에 중요도가 올라갔다 — 통합 테스트는 H2 에서 통과했고 **MySQL 운영 환경 동작은 측정하지 않았다**.
+  2. **M4·M5 의 §E.2 실행 증거 표 부재** — 커밋 `cfe5550`·`da645a4` 가 증거 표를 남기지 않았다. M6 이 클래스 수준 재실행으로 그린임은 확인했으나(위 `m4_m5_class_measurement`), AC-011~AC-014 ↔ 테스트 귀속은 그 밀스톤 담당의 관측이므로 M6 이 대신 작성하지 않았다 — 관측하지 않은 실행을 귀속하는 것이 되기 때문이다.
+  3. **커버리지·린트 미측정** — 도구 자체가 미설정이라 TRUST 5 의 Tested(85%) / Unified 게이트를 수치로 단정할 수 없다. 이 저장소의 구조적 공백이며 본 SPEC 범위 밖이다.
+  4. **전체 스위트 간헐 실패(M3 관측)** — M6 2회 실측에서는 재현되지 않았으나, 간헐적이라는 성질상 2회 그린이 부재의 증거는 아니다. 근본 원인(공유 H2 인스턴스 + 클래스별 `deleteAllInBatch()` 순서 의존)은 손대지 않았다.
+  5. **실 Claude API 호출 0건** — run-phase 전 구간에서 생성 단계는 스텁·목으로 대체했다.
+  6. **다중 인스턴스 경합은 같은 JVM 두 스레드로 재현** — 복수 프로세스/노드 경합과 프로세스 간 ShedLock 동작은 측정하지 않았다.
+- **절차 관측 — 이 신호가 sync 종결보다 늦게 기입됐다**: `§E.4` 의 sync 종결(`65cf6ad`, `implemented → completed` 3-phase close)과 SHA 백필(`97e7911`)이 이 `§E.3` 선언보다 **먼저** 커밋됐다. 즉 sync-audit 은 run-phase audit-ready 신호가 비어 있는 상태에서 돌았다. 소유권 경계(§E.3 = run 단계, §E.4 = sync 단계) 자체는 지켜졌으나 순서가 역전됐으므로, 감사자는 이 신호를 **사후 기입**으로 읽어야 한다 — 위 수치는 모두 기입 시점(2026-12-01)에 실측했고 run-phase 커밋 트리(`a695e5c`)는 그대로다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
