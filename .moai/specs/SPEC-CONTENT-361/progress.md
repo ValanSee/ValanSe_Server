@@ -173,7 +173,7 @@ _<pending run-phase>_ — M1~M6 구현 완료. 이 신호는 run-phase 커밋 SH
 
 ```yaml
 sync_complete_at: 2026-12-01
-sync_commit_sha: pending-backfill-sync
+sync_commit_sha: 65cf6ad
 sync_status: complete
 b12_self_test_a_changelog_duplicate_grep: N/A — CHANGELOG.md 부재(아래 CHANGELOG 결정 참조). 방출 대상이 없어 중복 검사 자체가 성립하지 않음
 b12_self_test_b_ac_count_match: PASS — acceptance.md 16건, 두 패턴 교차 검증 일치
@@ -246,7 +246,7 @@ sync 단계는 `src/` 파일을 수정하지 않는다는 위임 제약에 따�
 ### 미검증(Gap) — sync 단계
 
 - 본 sync 단계는 테스트·빌드를 **재실행하지 않았다**. 문서 전용 변경이므로 코드 동작에 영향이 없고, 최신 측정은 M6 의 2회 실측(`723 tests failures=0`, HEAD `a695e5c`)이다. 본 커밋은 `README.md` / `progress.md` / `spec.md` 프론트매터만 바꾸므로 그 기준선을 그대로 인용한다.
-- `sync_commit_sha` 는 자기 참조 불가(커밋이 자신의 해시를 알 수 없음)로 `pending-backfill-sync` 자리표시자를 두었다 — 후속 커밋에서 실제 SHA 로 백필해야 한다.
+- `sync_commit_sha` 는 자기 참조 불가(커밋이 자신의 해시를 알 수 없음)로 sync 커밋 자체에는 `pending-backfill-sync` 자리표시자를 썼고, 이 후속 커밋에서 실제 SHA `65cf6ad` 로 백필했다. 따라서 sync 단계의 커밋은 2개다 — `65cf6ad`(문서 + 프론트매터 종결 전이)와 본 백필 커밋.
 - README 에 기록한 설정 기본값은 `ContentSeedProperties.java` 와 `@Scheduled`·`@SchedulerLock` 애노테이션의 플레이스홀더 기본값을 **읽어서** 적은 것이다. 실행 중 애플리케이션에서 해석된 실효값을 측정하지는 않았다.
 - acceptance.md Definition of Done 의 마지막 항목(테스트 서버 수동 확인)은 **여전히 미완**이다 — 실 서버·실 Claude API 키가 필요하며 자동화 대상이 아니다. M6 가 지적한 대로 디스패처 트랜잭션 결함이 MySQL 운영 환경에서 통과하는지는 이 수동 확인이 반드시 거쳐야 하는 지점이다.
 - README 의 "운영 DB 중복 데이터 점검 쿼리" 섹션 서두("현재 프로젝트에는 별도 migration 도구가 없으므로")는 Flyway 마이그레이션 V1~V19 가 존재하므로 **사실과 다르다**. 본 SPEC 이전부터 있던 기존 드리프트이며 본 SPEC 범위 밖이라 수정하지 않았다 — 별도 정리 대상으로 보고한다.
