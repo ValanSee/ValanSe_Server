@@ -2,9 +2,9 @@
 id: SPEC-CONTENT-361
 title: "자동 리젠 게시물 주간 랜덤 게시 및 봇 작성자 분산"
 version: "0.1.0"
-status: draft
+status: in-progress
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-01
 author: solbin
 priority: P1
 phase: "v1.2.0 target"

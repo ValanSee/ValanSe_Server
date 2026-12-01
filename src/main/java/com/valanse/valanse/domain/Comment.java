@@ -12,7 +12,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(indexes = @Index(name = "idx_comment_purge", columnList = "deleted_at,purged_at"))
+@Table(
+        indexes = @Index(name = "idx_comment_purge", columnList = "deleted_at,purged_at"),
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_comment_content_seed_execution_id",
+                columnNames = "content_seed_execution_id"
+        )
+)
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
@@ -37,6 +43,13 @@ public class Comment extends BaseEntity {
     private Integer replyCount; // 대댓글 개수
 
     private LocalDateTime purgedAt;
+
+    /**
+     * 이 댓글을 만들어 낸 주간 콘텐츠 시드 실행 행의 id 입니다.
+     * 사용자 작성 댓글과 관리자 수동 실행 결과는 NULL 이며, DB UNIQUE 제약이 같은 실행 건의 중복 저장을 막습니다.
+     */
+    @Column(name = "content_seed_execution_id")
+    private Long contentSeedExecutionId;
 
     @ManyToOne
     @JoinColumn(name = "member_id")
