@@ -1,6 +1,7 @@
 package com.valanse.valanse.repository;
 
 import com.valanse.valanse.domain.ContentSeedExecution;
+import com.valanse.valanse.domain.enums.ContentSeedExecutionStatus;
 import com.valanse.valanse.domain.enums.ContentSeedExecutionType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -9,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,6 +30,15 @@ public interface ContentSeedExecutionRepository extends JpaRepository<ContentSee
 
     /** 주간 계획 생성의 멱등 판정 — 이번 주 행이 이미 있으면 재생성하지 않습니다. */
     boolean existsByWeekStart(LocalDate weekStart);
+
+    /**
+     * 지난 주차의 미완료 행 목록 — 주간 계획 생성기가 주 전환 시점에 일괄 취소할 대상입니다.
+     * 취소는 행마다 새 {@code claim_token} 을 발급해야 하므로 일괄 UPDATE 가 아니라 이 조회 + 행별 {@link #cancel} 로 수행합니다.
+     */
+    List<ContentSeedExecution> findByWeekStartLessThanAndStatusIn(
+            LocalDate weekStart,
+            Collection<ContentSeedExecutionStatus> statuses
+    );
 
     /**
      * 신규 선점(PENDING → RUNNING). 영향 행이 1이면 이 인스턴스가 선점에 성공한 것입니다.

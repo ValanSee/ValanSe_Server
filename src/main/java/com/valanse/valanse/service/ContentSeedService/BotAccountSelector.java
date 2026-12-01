@@ -76,6 +76,34 @@ public class BotAccountSelector {
         return selected;
     }
 
+    // M3(REQ-004, plan.md D7): 주간 계획 생성 전용 배정 메서드. 위의 에폭 기반
+    // selectActiveBots는 관리자 수동 실행이 공유하므로 손대지 않고, "활성 봇 전원을 섞어
+    // assignmentCount건에 돌려 배정"하는 경로를 따로 둔다.
+    //
+    // 섞은 순열을 순회하며 배정하므로 배정 수가 봇 수의 배수면 봇별 건수가 정확히 같고
+    // (봇 5명 / 게시글 5건 → 1건, 댓글 15건 → 3건), 배수가 아니면 건수 차이가 최대 1로
+    // 묶인다("가능한 한 균형" - spec.md §4 Out of Scope). 주차마다 순열이 달라지므로
+    // 배정 순서가 고정되지 않는다(AC-004).
+    public List<Member> assignBotsEvenly(int assignmentCount) {
+        if (assignmentCount <= 0) {
+            return List.of();
+        }
+
+        List<Member> bots = memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc();
+        if (bots.isEmpty()) {
+            return List.of();
+        }
+
+        List<Member> shuffled = new ArrayList<>(bots);
+        Collections.shuffle(shuffled);
+
+        List<Member> assignments = new ArrayList<>(assignmentCount);
+        for (int i = 0; i < assignmentCount; i++) {
+            assignments.add(shuffled.get(i % shuffled.size()));
+        }
+        return assignments;
+    }
+
     private List<Member> shuffledPermutation(List<Member> bots, long epoch) {
         List<Member> copy = new ArrayList<>(bots);
         long seed = epoch * SHUFFLE_MIX_CONSTANT;

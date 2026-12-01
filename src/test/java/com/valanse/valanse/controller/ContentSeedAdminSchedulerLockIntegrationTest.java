@@ -1,9 +1,8 @@
 package com.valanse.valanse.controller;
 
 import com.valanse.valanse.service.ContentSeedService.ContentSeedOrchestrator;
-import com.valanse.valanse.service.ContentSeedService.ContentSeedRunResult;
 import com.valanse.valanse.service.ContentSeedService.ContentSeedScheduler;
-import com.valanse.valanse.service.ContentSeedService.ContentSeedUsageSummary;
+import com.valanse.valanse.service.ContentSeedService.ContentSeedWeeklyPlanner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,14 +15,15 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 // PR4-2의 핵심 규칙("자동 스케줄과 같은 이름의 LockProvider 락을 직접 획득") 이
 // 실제로 자동 스케줄(@SchedulerLock 애노테이션 방식)과 관리자 수동 실행(직접 LockProvider
@@ -41,7 +41,10 @@ class ContentSeedAdminSchedulerLockIntegrationTest {
     @Autowired private ContentSeedScheduler scheduler;
     @Autowired private ContentSeedAdminController adminController;
     @Autowired private JdbcTemplate jdbcTemplate;
+    // 관리자 수동 실행 경로가 락을 못 잡아 409로 끝나는지만 보므로 오케스트레이터는 호출되지 않지만,
+    // 락 획득에 성공해 실제 AI 호출로 번지는 일이 없도록 목으로 대체해 둔다.
     @MockBean private ContentSeedOrchestrator orchestrator;
+    @MockBean private ContentSeedWeeklyPlanner weeklyPlanner;
 
     @BeforeEach
     void createLockTable() {
@@ -60,11 +63,7 @@ class ContentSeedAdminSchedulerLockIntegrationTest {
     void 자동_스케줄이_실행_중이면_관리자_수동_실행은_409를_반환한다() throws Exception {
         CountDownLatch schedulerStarted = new CountDownLatch(1);
         CountDownLatch releaseScheduler = new CountDownLatch(1);
-        when(orchestrator.run()).thenAnswer(invocation -> {
-            schedulerStarted.countDown();
-            assertThat(releaseScheduler.await(15, TimeUnit.SECONDS)).isTrue();
-            return new ContentSeedRunResult(List.of(), List.of(), ContentSeedUsageSummary.empty(), List.of());
-        });
+        blockWeeklyPlanner(schedulerStarted, releaseScheduler);
 
         CompletableFuture<Void> schedulerRun = CompletableFuture.runAsync(scheduler::run);
         assertThat(schedulerStarted.await(15, TimeUnit.SECONDS)).isTrue();
@@ -83,11 +82,7 @@ class ContentSeedAdminSchedulerLockIntegrationTest {
     void 자동_스케줄이_실행_중이면_관리자_댓글_전용_수동_실행은_409를_반환한다() throws Exception {
         CountDownLatch schedulerStarted = new CountDownLatch(1);
         CountDownLatch releaseScheduler = new CountDownLatch(1);
-        when(orchestrator.run()).thenAnswer(invocation -> {
-            schedulerStarted.countDown();
-            assertThat(releaseScheduler.await(15, TimeUnit.SECONDS)).isTrue();
-            return new ContentSeedRunResult(List.of(), List.of(), ContentSeedUsageSummary.empty(), List.of());
-        });
+        blockWeeklyPlanner(schedulerStarted, releaseScheduler);
 
         CompletableFuture<Void> schedulerRun = CompletableFuture.runAsync(scheduler::run);
         assertThat(schedulerStarted.await(15, TimeUnit.SECONDS)).isTrue();
@@ -97,5 +92,16 @@ class ContentSeedAdminSchedulerLockIntegrationTest {
 
         releaseScheduler.countDown();
         schedulerRun.get(15, TimeUnit.SECONDS);
+    }
+
+    // M3(plan.md D6)에서 자동 스케줄 cron 자리의 작업이 "배치 전체 생성"에서 "주간 실행 계획
+    // 생성"으로 바뀌었으므로, 락을 점유한 채 붙잡아 둘 대상도 오케스트레이터가 아니라 계획 생성기다.
+    // 검증 대상(두 락 획득 메커니즘이 같은 DB 락 행을 두고 상호 배제되는지)은 그대로다.
+    private void blockWeeklyPlanner(CountDownLatch started, CountDownLatch release) {
+        doAnswer(invocation -> {
+            started.countDown();
+            assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(weeklyPlanner).plan(any(LocalDateTime.class));
     }
 }
