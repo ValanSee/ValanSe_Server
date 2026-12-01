@@ -42,6 +42,10 @@ public class DiscordWebhookClient {
         sendWithRetry(correlationId(event), payload(event));
     }
 
+    public void send(ContentSeedWeeklySummaryEvent event) {
+        sendWithRetry("content-seed-weekly:" + event.weekStart(), payload(event));
+    }
+
     public void send(DailyVoteEvent event) {
         sendWithRetry("daily-vote:" + event.type() + ":" + event.date(), payload(event));
     }
@@ -186,6 +190,25 @@ public class DiscordWebhookClient {
 
     private Map<String, Object> payload(ContentSeedRunEvent event) {
         Map<String, Object> embed = event.isFatal() ? fatalEmbed(event) : summaryEmbed(event);
+        return Map.of(
+                "username", "ValanSe Content Seed",
+                "embeds", List.of(embed),
+                "allowed_mentions", Map.of("parse", List.of())
+        );
+    }
+
+    private Map<String, Object> payload(ContentSeedWeeklySummaryEvent event) {
+        boolean clean = event.failedCount() == 0 && event.cancelledCount() == 0;
+        Map<String, Object> embed = Map.of(
+                "title", "콘텐츠 시드 주간 요약",
+                "color", clean ? 0x2ECC71 : 0xF1C40F,
+                "fields", List.of(
+                        field("주차", event.weekStart().toString(), true),
+                        field("완료", event.completedCount() + "/" + event.totalCount(), true),
+                        field("실패", event.failedCount() + "건", true),
+                        field("취소", event.cancelledCount() + "건", true)
+                )
+        );
         return Map.of(
                 "username", "ValanSe Content Seed",
                 "embeds", List.of(embed),

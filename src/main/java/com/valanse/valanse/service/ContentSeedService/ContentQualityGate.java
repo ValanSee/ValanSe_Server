@@ -24,6 +24,9 @@ public class ContentQualityGate {
     private static final Pattern NORMALIZE_STRIP_PATTERN =
             Pattern.compile("[\\s\\p{Punct}\\u3000-\\u303F]");
 
+    // 선택지 조합 키의 구분자. 정규화가 공백을 제거하므로 정규화 결과에는 절대 나타나지 않는다.
+    private static final String OPTION_PAIR_SEPARATOR = " ";
+
     private static final Pattern EMAIL_PATTERN =
             Pattern.compile("[\\w.+-]+@[\\w-]+\\.[\\w.-]+");
     // 010 등 휴대전화, 02/031 등 일반전화, +82 국제표기를 모두 포함한다.
@@ -48,7 +51,40 @@ public class ContentQualityGate {
                 .anyMatch(normalizedCandidate::equals);
     }
 
+    // A/B 선택지를 순서 무시 비교용 키로 만든다. 각 선택지를 제목과 같은 방식으로 정규화한 뒤
+    // 사전순으로 이어 붙이므로, A와 B가 뒤바뀐 같은 조합은 같은 키가 된다.
+    public String normalizeOptionPair(String optionA, String optionB) {
+        String a = normalizeTitle(optionA);
+        String b = normalizeTitle(optionB);
+        // 구분자 없이 이어 붙이면 ("ab","c")와 ("a","bc")가 같은 키가 된다. 정규화가 공백을 모두
+        // 제거하므로 공백은 정규화 결과에 나타날 수 없어, 구분자로 쓰면 충돌이 생기지 않는다.
+        return a.compareTo(b) <= 0
+                ? a + OPTION_PAIR_SEPARATOR + b
+                : b + OPTION_PAIR_SEPARATOR + a;
+    }
+
+    public boolean isDuplicateOptionPair(
+            String optionA, String optionB, Collection<RecentPost> recentPosts) {
+        String candidateKey = normalizeOptionPair(optionA, optionB);
+        return recentPosts.stream()
+                // 선택지가 정확히 2개(A, B)가 아닌 과거 게시글은 조합을 만들 수 없어 비교 대상이 아니다.
+                .filter(recent -> recent.optionA() != null && recent.optionB() != null)
+                .anyMatch(recent -> normalizeOptionPair(recent.optionA(), recent.optionB()).equals(candidateKey));
+    }
+
     public QualityCheckResult validatePost(GeneratedPost post, Collection<String> recentTitles) {
+        return validatePost(post, recentTitles, List.of());
+    }
+
+    /**
+     * 선택지 조합 중복까지 함께 검사하는 진입점입니다(D11).
+     *
+     * <p>{@code recentTitles} 는 제목 중복 비교에, {@code recentPosts} 는 A/B 순서 무시 선택지 조합
+     * 비교에만 씁니다 - 제목 목록만 들고 있는 기존 호출자가 2-인자 진입점을 그대로 쓸 수 있도록
+     * 두 자료를 분리해 받습니다.
+     */
+    public QualityCheckResult validatePost(
+            GeneratedPost post, Collection<String> recentTitles, Collection<RecentPost> recentPosts) {
         List<String> reasons = new ArrayList<>();
 
         String title = post.title() == null ? "" : post.title().trim();
@@ -62,7 +98,7 @@ public class ContentQualityGate {
             reasons.add("본문 길이 위반(1~" + BODY_MAX_LENGTH + "자)");
         }
 
-        validateOptions(post.optionA(), post.optionB(), reasons);
+        validateOptions(post.optionA(), post.optionB(), reasons, recentPosts);
 
         if (post.category() == null) {
             reasons.add("카테고리 누락");
@@ -96,13 +132,16 @@ public class ContentQualityGate {
         return reasons.isEmpty() ? QualityCheckResult.pass() : QualityCheckResult.reject(reasons);
     }
 
-    private void validateOptions(String optionA, String optionB, List<String> reasons) {
+    private void validateOptions(
+            String optionA, String optionB, List<String> reasons, Collection<RecentPost> recentPosts) {
         boolean aBlank = optionA == null || optionA.isBlank();
         boolean bBlank = optionB == null || optionB.isBlank();
         if (aBlank || bBlank) {
             reasons.add("선택지에 공백 존재");
         } else if (optionA.trim().equals(optionB.trim())) {
             reasons.add("선택지 중복");
+        } else if (isDuplicateOptionPair(optionA, optionB, recentPosts)) {
+            reasons.add("최근 활성 게시글과 중복된 선택지 조합");
         }
     }
 

@@ -170,4 +170,84 @@ class BotAccountSelectorTest {
         assertThat(selector.selectActiveBots(lastMondayOf2026)).hasSize(2);
         assertThat(selector.selectActiveBots(firstMondayOf2027)).hasSize(2);
     }
+
+    // ---------------------------------------------------------------------
+    // M3(REQ-004, plan.md D7) 주간 계획 전용 전원 배정 메서드.
+    // 기존 에폭 기반 selectActiveBots 는 관리자 수동 실행이 공유하므로 손대지 않고,
+    // "활성 봇 전원 조회 + 섞기" 하는 메서드를 따로 둔다.
+    // ---------------------------------------------------------------------
+
+    // AC-004: 봇 5명 / 게시글 5건이면 봇별 정확히 1건.
+    @Test
+    void 배정_수가_봇_수와_같으면_봇별_정확히_1건씩_배정한다() {
+        when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(fiveBots());
+
+        List<Member> assignments = selector.assignBotsEvenly(5);
+
+        assertThat(assignments).hasSize(5);
+        assertThat(socialIds(assignments)).doesNotHaveDuplicates();
+    }
+
+    // AC-004: 봇 5명 / 댓글 15건이면 봇별 정확히 3건.
+    @Test
+    void 배정_수가_봇_수의_배수면_봇별_같은_건수를_배정한다() {
+        when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(fiveBots());
+
+        List<Member> assignments = selector.assignBotsEvenly(15);
+
+        assertThat(assignments).hasSize(15);
+        Map<String, Integer> counts = new HashMap<>();
+        for (String socialId : socialIds(assignments)) {
+            counts.merge(socialId, 1, Integer::sum);
+        }
+        assertThat(counts).hasSize(5);
+        assertThat(counts.values()).containsOnly(3);
+    }
+
+    // AC-004: 셔플이 실제로 적용되어 호출마다 같은 순서로 고정되지 않는다.
+    // "고정되지 않는다"를 그대로 단정하면 플래키하므로 K회(K=10) 관측에서 상이값 2개 이상이라는
+    // 기계적 임계로 환원한다(plan.md D12).
+    @Test
+    void 호출마다_배정_순서가_고정되지_않는다_K회_관측_상이값_2개_이상() {
+        when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(fiveBots());
+
+        List<List<String>> orders = new java.util.ArrayList<>();
+        for (int round = 0; round < 10; round++) {
+            orders.add(socialIds(selector.assignBotsEvenly(5)));
+        }
+
+        assertThat(orders.stream().distinct().count()).isGreaterThanOrEqualTo(2);
+    }
+
+    // 봇 수가 5명이 아닐 때는 "가능한 한 균형"까지만 요구한다(spec.md §4 Out of Scope).
+    @Test
+    void 봇_수가_배정_수를_나누지_못하면_최대_1건_차이까지만_벌어진다() {
+        when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(List.of(
+                botMember(1L, "content-seed-bot-001"),
+                botMember(2L, "content-seed-bot-002"),
+                botMember(3L, "content-seed-bot-003")));
+
+        List<Member> assignments = selector.assignBotsEvenly(5);
+
+        assertThat(assignments).hasSize(5);
+        Map<String, Integer> counts = new HashMap<>();
+        for (String socialId : socialIds(assignments)) {
+            counts.merge(socialId, 1, Integer::sum);
+        }
+        int min = counts.values().stream().mapToInt(Integer::intValue).min().orElseThrow();
+        int max = counts.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertThat(max - min).isLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void 활성_봇이_없으면_전원_배정도_빈_목록을_반환한다() {
+        when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(List.of());
+
+        assertThat(selector.assignBotsEvenly(5)).isEmpty();
+    }
+
+    @Test
+    void 배정_수가_0_이하면_빈_목록을_반환한다() {
+        assertThat(selector.assignBotsEvenly(0)).isEmpty();
+    }
 }

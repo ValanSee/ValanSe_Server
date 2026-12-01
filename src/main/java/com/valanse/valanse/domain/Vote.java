@@ -16,7 +16,13 @@ import java.util.List;
 @Entity
 @Table(
         indexes = @Index(name = "idx_vote_deleted_at", columnList = "deleted_at"),
-        uniqueConstraints = @UniqueConstraint(name = "uq_vote_pin_type", columnNames = "pin_type")
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uq_vote_pin_type", columnNames = "pin_type"),
+                @UniqueConstraint(
+                        name = "uq_vote_content_seed_execution_id",
+                        columnNames = "content_seed_execution_id"
+                )
+        }
 )
 @Getter
 @NoArgsConstructor
@@ -65,6 +71,21 @@ public class Vote extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id")
     private Member member;
+
+    /**
+     * 이 투표를 만들어 낸 주간 콘텐츠 시드 실행 행의 id 입니다.
+     * 사용자 작성 글과 관리자 수동 실행 결과는 NULL 이며, DB UNIQUE 제약이 같은 실행 건의 중복 저장을 막습니다.
+     */
+    @Column(name = "content_seed_execution_id")
+    private Long contentSeedExecutionId;
+
+    /**
+     * 자동 주간 시드의 실행 건 id 를 새깁니다. DB UNIQUE 제약이 같은 실행 건의 중복 저장을 막는 최후 방어선이 되므로,
+     * 자동 단건 저장 경로만 호출합니다 — 사용자 작성 글과 관리자 수동 실행 결과는 NULL 로 남습니다.
+     */
+    public void markContentSeedExecution(Long contentSeedExecutionId) {
+        this.contentSeedExecutionId = contentSeedExecutionId;
+    }
 
     // 추가
 
