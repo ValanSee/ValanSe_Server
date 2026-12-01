@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.BiFunction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -72,5 +73,69 @@ class StreakCalculatorTest {
         List<LocalDate> startedMidMonth = new java.util.ArrayList<>(all);
         startedMidMonth.remove(d(11, 1));
         assertThat(calculator.isMonthPerfect(startedMidMonth, d(11, 30), d(11, 30))).isFalse();
+    }
+
+    /** end부터 거꾸로 days일 연속인 날짜 목록(최신순)을 만든다. */
+    private static List<LocalDate> consecutiveDaysDesc(LocalDate end, int days) {
+        List<LocalDate> dates = new java.util.ArrayList<>();
+        for (int i = 0; i < days; i++) {
+            dates.add(end.minusDays(i));
+        }
+        return dates;
+    }
+
+    /** allDatesDesc(최신순, 끊긴 날짜 포함 가능)에서 before 이하인 날짜를 최대 pageSize개 돌려주는 가짜 페이지 조회기. */
+    private static BiFunction<LocalDate, Integer, List<LocalDate>> fakePageFetcher(List<LocalDate> allDatesDesc) {
+        return (before, pageSize) -> allDatesDesc.stream()
+                .filter(date -> !date.isAfter(before))
+                .limit(pageSize)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("페이지_연속이_한_페이지_안에서_끝난다")
+    void 페이지_연속이_한_페이지_안에서_끝난다() {
+        LocalDate anchor = d(11, 29);
+        List<LocalDate> dates = consecutiveDaysDesc(anchor, 5);
+
+        assertThat(calculator.countStreakPaged(anchor, 10, fakePageFetcher(dates))).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("페이지_경계를_넘어서도_연속을_이어서_센다")
+    void 페이지_경계를_넘어서도_연속을_이어서_센다() {
+        LocalDate anchor = d(11, 29);
+        List<LocalDate> dates = consecutiveDaysDesc(anchor, 7); // pageSize=3 이면 3페이지(3+3+1)에 걸쳐 읽힌다
+
+        assertThat(calculator.countStreakPaged(anchor, 3, fakePageFetcher(dates))).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("페이지_중간에_끊기면_그_자리에서_멈춘다")
+    void 페이지_중간에_끊기면_그_자리에서_멈춘다() {
+        LocalDate anchor = d(11, 29);
+        // 11/29,28,27 연속 후 11/25 로 하루 끊김 (pageSize=10 이라 한 페이지 안에서 끊김을 만난다)
+        List<LocalDate> dates = List.of(d(11, 29), d(11, 28), d(11, 27), d(11, 25));
+
+        assertThat(calculator.countStreakPaged(anchor, 10, fakePageFetcher(dates))).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("페이지_경계_바로_다음에_끊겨도_정확히_멈춘다")
+    void 페이지_경계_바로_다음에_끊겨도_정확히_멈춘다() {
+        LocalDate anchor = d(11, 29);
+        // pageSize=3: 1페이지(11/29,28,27)는 꽉 채워 연속, 2페이지 시작인 11/25 에서 끊김
+        List<LocalDate> dates = List.of(d(11, 29), d(11, 28), d(11, 27), d(11, 25), d(11, 24), d(11, 23));
+
+        assertThat(calculator.countStreakPaged(anchor, 3, fakePageFetcher(dates))).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("anchor에_기록이_없으면_0")
+    void 페이지_anchor에_기록이_없으면_0() {
+        LocalDate anchor = d(11, 29);
+        List<LocalDate> dates = consecutiveDaysDesc(d(11, 20), 5);
+
+        assertThat(calculator.countStreakPaged(anchor, 10, fakePageFetcher(dates))).isZero();
     }
 }

@@ -21,9 +21,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -73,15 +76,22 @@ class DailyVoteStreakServiceTest {
         return dates;
     }
 
-    private void stubHistory(List<LocalDate> dates) {
-        when(participationRepository.findDistinctVoteDatesBetween(MEMBER_ID, TODAY.minusDays(40), TODAY))
-                .thenReturn(dates);
-    }
-
-    /** status() 는 표시용 400일 창으로 읽는다. */
-    private void stubStatusHistory(List<LocalDate> dates) {
-        when(participationRepository.findDistinctVoteDatesBetween(MEMBER_ID, TODAY.minusDays(400), TODAY))
-                .thenReturn(dates);
+    /**
+     * onFirstParticipation()/status() 모두 findDistinctVoteDatesUpTo 를 페이지 단위로 호출해 연속 일수를 센다.
+     * dates 로부터 그 페이지 조회 결과와(countByVoteDateAndMember_Id 로의) 오늘 참여 여부를 함께 스텁한다.
+     */
+    private void stubParticipationDates(List<LocalDate> dates) {
+        when(participationRepository.findDistinctVoteDatesUpTo(eq(MEMBER_ID), any(), any())).thenAnswer(inv -> {
+            LocalDate before = inv.getArgument(1);
+            Pageable pageable = inv.getArgument(2);
+            return dates.stream().filter(d -> !d.isAfter(before))
+                    .sorted(Comparator.reverseOrder())
+                    .skip(pageable.getOffset())
+                    .limit(pageable.getPageSize())
+                    .toList();
+        });
+        lenient().when(participationRepository.countByVoteDateAndMember_Id(TODAY, MEMBER_ID))
+                .thenReturn(dates.contains(TODAY) ? 1L : 0L);
     }
 
     private static Title title(long id, String code, String name) {
@@ -97,7 +107,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("3일째 그날 첫 참여면 5포인트를 주고 칭호는 없다")
     void _3일째_첫참여면_5포인트() {
-        stubHistory(streakOf(3, TODAY));
+        stubParticipationDates(streakOf(3, TODAY));
 
         List<StreakRewardItem> rewarded = service.onFirstParticipation(member, TODAY);
 
@@ -114,7 +124,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("7일째는 10포인트와 꾸준한 밸런서 칭호를 준다")
     void _7일째는_10포인트와_칭호() {
-        stubHistory(streakOf(7, TODAY));
+        stubParticipationDates(streakOf(7, TODAY));
         when(titleGrantService.grantIfAbsent(member, "STREAK_DAILY_VOTE_7"))
                 .thenReturn(Optional.of(title(70L, "STREAK_DAILY_VOTE_7", "꾸준한 밸런서")));
 
@@ -131,7 +141,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("30일째는 30포인트와 밸런스 개근상 칭호를 준다")
     void _30일째는_30포인트와_칭호() {
-        stubHistory(streakOf(30, TODAY));
+        stubParticipationDates(streakOf(30, TODAY));
         when(titleGrantService.grantIfAbsent(member, "STREAK_DAILY_VOTE_30"))
                 .thenReturn(Optional.of(title(300L, "STREAK_DAILY_VOTE_30", "밸런스 개근상")));
 
@@ -145,7 +155,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("연속 일수가 3·7·30이 아니면 아무 보상도 기록하지 않는다")
     void 단계가_아닌_날은_보상이_없다() {
-        stubHistory(streakOf(31, TODAY));
+        stubParticipationDates(streakOf(31, TODAY));
 
         assertThat(service.onFirstParticipation(member, TODAY)).isEmpty();
         verify(streakRewardRepository, never()).save(any());
@@ -155,7 +165,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("같은 날 같은 종류 이력이 이미 있으면 다시 지급하지 않는다")
     void 이미_받은_날은_다시_지급하지_않는다() {
-        stubHistory(streakOf(3, TODAY));
+        stubParticipationDates(streakOf(3, TODAY));
         when(streakRewardRepository.existsByMember_IdAndKindAndAchievedDate(MEMBER_ID, StreakRewardKind.DAILY_VOTE_3, TODAY))
                 .thenReturn(true);
 
@@ -167,7 +177,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("끊긴 뒤 다시 30일을 채우면 칭호는 이미 있어 포인트만 다시 받는다")
     void 다시_30일을_채우면_포인트만_다시_받는다() {
-        stubHistory(streakOf(30, TODAY));
+        stubParticipationDates(streakOf(30, TODAY));
         when(titleGrantService.grantIfAbsent(member, "STREAK_DAILY_VOTE_30")).thenReturn(Optional.empty());
 
         List<StreakRewardItem> rewarded = service.onFirstParticipation(member, TODAY);
@@ -182,7 +192,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("프로필이 없는 회원은 이력만 0포인트로 남기고 포인트·칭호를 주지 않는다")
     void 프로필이_없는_회원은_보상_0이고_칭호가_없다() {
-        stubHistory(streakOf(7, TODAY));
+        stubParticipationDates(streakOf(7, TODAY));
         when(memberProfileRepository.existsByMemberId(MEMBER_ID)).thenReturn(false);
 
         List<StreakRewardItem> rewarded = service.onFirstParticipation(member, TODAY);
@@ -198,7 +208,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 오늘 참여해 3일 연속이면 다음은 7일 단계와 칭호 이름이다")
     void 현황_다음단계는_7일과_칭호이름() {
-        stubStatusHistory(streakOf(3, TODAY));
+        stubParticipationDates(streakOf(3, TODAY));
         when(titleRepository.findByCode("STREAK_DAILY_VOTE_7"))
                 .thenReturn(Optional.of(title(70L, "STREAK_DAILY_VOTE_7", "꾸준한 밸런서")));
         List<StreakRewardItem> now = List.of(new StreakRewardItem("DAILY_VOTE_3", 5, null));
@@ -214,7 +224,7 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 오늘 아직 안 했으면 어제까지 연속으로 세고 다음은 3일 단계다")
     void 현황_오늘_미참여면_어제까지_센다() {
-        stubStatusHistory(streakOf(2, TODAY.minusDays(1)));
+        stubParticipationDates(streakOf(2, TODAY.minusDays(1)));
 
         DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
 
@@ -228,12 +238,12 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 30일 칭호가 시드에 없으면 titleName 은 null 이고, 30일 이후엔 다음 단계가 없다")
     void 현황_30일_이후는_next_null() {
-        stubStatusHistory(streakOf(10, TODAY));
+        stubParticipationDates(streakOf(10, TODAY));
         when(titleRepository.findByCode("STREAK_DAILY_VOTE_30")).thenReturn(Optional.empty());
         assertThat(service.status(MEMBER_ID, TODAY, List.of()).next())
                 .isEqualTo(new DailyVoteStreak.Next(30, 30, null));
 
-        stubStatusHistory(streakOf(30, TODAY));
+        stubParticipationDates(streakOf(30, TODAY));
         DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
         assertThat(streak.current()).isEqualTo(30);
         assertThat(streak.next()).isNull();
@@ -242,11 +252,21 @@ class DailyVoteStreakServiceTest {
     @Test
     @DisplayName("현황: 표시용 연속 일수는 41일을 넘어도 정확하다")
     void 표시용_연속일수는_41일을_넘어도_정확하다() {
-        stubStatusHistory(streakOf(45, TODAY));
+        stubParticipationDates(streakOf(45, TODAY));
 
         DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
 
         assertThat(streak.current()).isEqualTo(45);
         assertThat(streak.next()).isNull();
+    }
+
+    @Test
+    @DisplayName("현황: 기존 조회 상한(400일)을 넘긴 연속도 정확하다")
+    void 현황_사백일_초과도_정확하다() {
+        stubParticipationDates(streakOf(405, TODAY));
+
+        DailyVoteStreak streak = service.status(MEMBER_ID, TODAY, List.of());
+
+        assertThat(streak.current()).isEqualTo(405);
     }
 }

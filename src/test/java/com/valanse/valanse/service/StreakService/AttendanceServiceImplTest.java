@@ -20,6 +20,7 @@ import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.StreakRewardRepository;
 import com.valanse.valanse.service.DailyVoteService.DailyVotePointEligibility;
 import com.valanse.valanse.service.PointService.PointService;
+import org.springframework.data.domain.Pageable;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,6 +68,15 @@ class AttendanceServiceImplTest {
             LocalDate to = inv.getArgument(2);
             return stored.stream().filter(d -> !d.isBefore(from) && !d.isAfter(to))
                     .sorted(Comparator.reverseOrder()).toList();
+        });
+        when(attendanceRepository.findAttendDatesUpTo(eq(MEMBER_ID), any(), any())).thenAnswer(inv -> {
+            LocalDate before = inv.getArgument(1);
+            Pageable pageable = inv.getArgument(2);
+            return stored.stream().filter(d -> !d.isAfter(before))
+                    .sorted(Comparator.reverseOrder())
+                    .skip(pageable.getOffset())
+                    .limit(pageable.getPageSize())
+                    .toList();
         });
         when(streakRewardRepository.existsByMember_IdAndKindAndAchievedDate(eq(MEMBER_ID), any(), any()))
                 .thenAnswer(inv -> rewards.stream().anyMatch(r -> r.getKind() == inv.getArgument(1)
@@ -194,6 +204,22 @@ class AttendanceServiceImplTest {
         assertThat(rewards).hasSize(1);
         assertThat(rewards.get(0).getPoint()).isZero();
         verify(pointService, never()).givePoint(any(), any());
+    }
+
+    @Test
+    @DisplayName("기존 조회 상한(400일)을 넘긴 연속도 정확히 계산되어 주간 보너스가 계속 지급된다")
+    void 사백일_초과_연속도_정확하다() {
+        LocalDate today = LocalDate.of(2027, 3, 1);
+        for (int i = 1; i <= 405; i++) {
+            stored.add(today.minusDays(i));
+        }
+
+        AttendanceStatusResponse res = serviceAt(today + "T03:00:00Z").attend(MEMBER_ID);
+
+        assertThat(res.getCurrentStreak()).isEqualTo(406);
+        assertThat(res.getReward().getBonuses()).extracting(b -> b.getKind()).containsExactly("ATTENDANCE_WEEK");
+        assertThat(res.getReward().getPoint()).isEqualTo(6);
+        verify(pointService).givePoint(MEMBER_ID, PointType.ATTENDANCE_WEEK);
     }
 
     @Test

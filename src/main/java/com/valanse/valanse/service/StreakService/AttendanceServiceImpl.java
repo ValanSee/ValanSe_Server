@@ -17,6 +17,7 @@ import com.valanse.valanse.service.DailyVoteService.DailyVotePointEligibility;
 import com.valanse.valanse.service.PointService.PointService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,8 +38,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     static final int DEFAULT_RANGE_DAYS = 14;
     static final int MAX_RANGE_DAYS = 62;
-    /** 연속 일수 계산을 위해 거슬러 읽는 최대 일수. 이보다 긴 연속은 이 값에서 잘린다. */
-    static final int STREAK_LOOKBACK_DAYS = 400;
+    /** 연속 일수를 페이지 단위로 셀 때 한 번에 읽는 날짜 수. */
+    static final int STREAK_PAGE_SIZE = 200;
     static final int WEEK_UNIT = 7;
     static final int WEEK_BONUS_POINT = 5;
     static final int MONTH_BONUS_POINT = 20;
@@ -90,15 +91,15 @@ public class AttendanceServiceImpl implements AttendanceService {
             total += 1;
         }
 
-        List<LocalDate> history = loadHistory(memberId, today);
-        if (streakCalculator.streakEndingAt(history, today) % WEEK_UNIT == 0) {
+        List<LocalDate> monthHistory = loadMonthHistory(memberId, today);
+        if (countStreak(memberId, today) % WEEK_UNIT == 0) {
             int paid = reward(member, StreakRewardKind.ATTENDANCE_WEEK, PointType.ATTENDANCE_WEEK,
                     WEEK_BONUS_POINT, today, eligible);
             total += paid;
             bonuses.add(new AttendanceRewardResponse.Bonus(StreakRewardKind.ATTENDANCE_WEEK.name(), paid));
         }
         boolean lastDayOfMonth = today.equals(today.withDayOfMonth(today.lengthOfMonth()));
-        if (lastDayOfMonth && streakCalculator.isMonthPerfect(history, today, today)) {
+        if (lastDayOfMonth && streakCalculator.isMonthPerfect(monthHistory, today, today)) {
             int paid = reward(member, StreakRewardKind.ATTENDANCE_MONTH, PointType.ATTENDANCE_MONTH,
                     MONTH_BONUS_POINT, today, eligible);
             total += paid;
@@ -129,19 +130,28 @@ public class AttendanceServiceImpl implements AttendanceService {
         return buildStatus(memberId, today, days, reward);
     }
 
-    private List<LocalDate> loadHistory(Long memberId, LocalDate today) {
-        return attendanceRepository.findAttendDatesBetween(memberId, today.minusDays(STREAK_LOOKBACK_DAYS), today);
+    /** 이번 달 1일부터 today까지만 읽는다. 월간 개근 판정은 이 범위만 필요하다. */
+    private List<LocalDate> loadMonthHistory(Long memberId, LocalDate today) {
+        return attendanceRepository.findAttendDatesBetween(memberId, today.withDayOfMonth(1), today);
+    }
+
+    /** anchor부터 거꾸로, 끊기지 않고 이어지는 출석 일수를 페이지 단위로 센다(상한 없음). */
+    private int countStreak(Long memberId, LocalDate anchor) {
+        return streakCalculator.countStreakPaged(anchor, STREAK_PAGE_SIZE, (before, pageSize) ->
+                attendanceRepository.findAttendDatesUpTo(memberId, before, PageRequest.of(0, pageSize)));
     }
 
     private AttendanceStatusResponse buildStatus(Long memberId, LocalDate today, List<LocalDate> days,
                                                  AttendanceRewardResponse reward) {
-        List<LocalDate> history = loadHistory(memberId, today);
-        int streak = streakCalculator.currentStreak(history, today);
+        boolean attendedToday = attendanceRepository.existsByMember_IdAndAttendDate(memberId, today);
+        LocalDate streakAnchor = attendedToday ? today : today.minusDays(1);
+        int streak = countStreak(memberId, streakAnchor);
         int nextDay = (streak / WEEK_UNIT + 1) * WEEK_UNIT;
+        List<LocalDate> monthHistory = loadMonthHistory(memberId, today);
         boolean monthPerfectPossible = today.getDayOfMonth() == 1
-                || streakCalculator.isMonthPerfect(history, today, today.minusDays(1));
+                || streakCalculator.isMonthPerfect(monthHistory, today, today.minusDays(1));
         return new AttendanceStatusResponse(
-                history.contains(today),
+                attendedToday,
                 streak,
                 new AttendanceStatusResponse.NextBonus(nextDay, WEEK_BONUS_POINT),
                 monthPerfectPossible,
