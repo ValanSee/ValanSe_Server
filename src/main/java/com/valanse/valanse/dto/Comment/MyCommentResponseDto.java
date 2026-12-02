@@ -4,6 +4,7 @@ package com.valanse.valanse.dto.Comment;
 import lombok.Builder;
 import lombok.Getter;
 import com.valanse.valanse.domain.Comment;
+import com.valanse.valanse.domain.Member;
 import com.querydsl.core.annotations.QueryProjection;
 
 import java.time.LocalDateTime;
@@ -47,7 +48,8 @@ public class MyCommentResponseDto {
         this.createdAt = createdAt;
         this.voteCreatedAt = voteCreatedAt;
         this.voteOwnerId = voteOwnerId;
-        this.voteOwnerNickname = voteOwnerNickname;
+        // 투표 작성자가 탈퇴(soft delete)했거나 퍼지돼 조인되지 않으면(voteOwnerId null) 공용 익명 닉네임을 적용한다.
+        this.voteOwnerNickname = voteOwnerId != null ? voteOwnerNickname : Member.WITHDRAWN_NICKNAME;
         this.voteTitle = voteTitle;
         this.voteOptionLabel = voteOptionLabel;
     }
