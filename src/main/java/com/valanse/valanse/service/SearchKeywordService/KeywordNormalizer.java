@@ -54,11 +54,21 @@ public final class KeywordNormalizer {
     }
 
     public static boolean containsBrand(String keyword, List<String> brandTerms) {
-        if (brandTerms == null) {
+        return containsAny(keyword, brandTerms);
+    }
+
+    // 네이버 의도어 필터. terms가 비어 있으면 필터를 끈 것으로 보고 모두 통과시킨다.
+    public static boolean matchesIntent(String keyword, List<String> intentTerms) {
+        return intentTerms == null || intentTerms.isEmpty() || containsAny(keyword, intentTerms);
+    }
+
+    // 공백·대소문자를 무시하고 terms 중 하나라도 keyword에 들어 있으면 true.
+    public static boolean containsAny(String keyword, List<String> terms) {
+        if (terms == null) {
             return false;
         }
         String normalized = normalize(keyword);
-        return brandTerms.stream()
+        return terms.stream()
                 .map(KeywordNormalizer::normalize)
                 .filter(term -> !term.isEmpty())
                 .anyMatch(normalized::contains);

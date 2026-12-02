@@ -61,18 +61,21 @@ public class SearchKeywordSelector {
                     .filter(k -> titles.stream().noneMatch(title -> KeywordNormalizer.overlaps(k.getKeyword(), title)))
                     .toList();
 
+            // GSC 키워드는 실제로 우리 페이지가 노출된 검색어라 의도가 이미 맞으므로 먼저 둔다.
+            // 네이버 연관 키워드는 의도어(naver.intentTerms)가 들어간 것만 쓴다.
             List<KeywordCandidate> result = new ArrayList<>();
-            eligible.stream()
-                    .filter(k -> k.getSource() == SearchKeywordSource.NAVER_SEARCH_AD)
-                    .sorted(Comparator.comparing(SearchKeyword::getMonthlySearchVolume,
-                            Comparator.nullsLast(Comparator.reverseOrder())))
-                    .limit(properties.getPrompt().getNaverLimit())
-                    .forEach(k -> result.add(toCandidate(k)));
             eligible.stream()
                     .filter(k -> k.getSource() == SearchKeywordSource.GOOGLE_SEARCH_CONSOLE)
                     .sorted(Comparator.comparing(SearchKeyword::getImpressions,
                             Comparator.nullsLast(Comparator.reverseOrder())))
                     .limit(properties.getPrompt().getGoogleLimit())
+                    .forEach(k -> result.add(toCandidate(k)));
+            eligible.stream()
+                    .filter(k -> k.getSource() == SearchKeywordSource.NAVER_SEARCH_AD)
+                    .filter(k -> KeywordNormalizer.matchesIntent(k.getKeyword(), properties.getNaver().getIntentTerms()))
+                    .sorted(Comparator.comparing(SearchKeyword::getMonthlySearchVolume,
+                            Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(properties.getPrompt().getNaverLimit())
                     .forEach(k -> result.add(toCandidate(k)));
             return mergeSameNormalizedKeyword(result);
         } catch (Exception e) {

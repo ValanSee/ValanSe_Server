@@ -42,6 +42,9 @@ class SearchKeywordSelectorTest {
         voteRepository = Mockito.mock(VoteRepository.class);
         properties = new SearchKeywordProperties();
         properties.setEnabled(true);
+        // 기존 테스트는 의도어 필터와 무관한 규칙을 검증하므로 필터를 끄고 시작한다.
+        // 필터 동작은 naver_keywords_without_intent_terms_are_excluded에서 따로 검증한다.
+        properties.getNaver().setIntentTerms(List.of());
         Clock clock = Clock.fixed(INSTANT, ZONE);
         selector = new SearchKeywordSelector(keywordRepository, voteRepository, properties, clock);
         nextId = 1;
@@ -146,7 +149,7 @@ class SearchKeywordSelectorTest {
     }
 
     @Test
-    void orders_naver_then_google_with_limits() {
+    void orders_google_then_naver_with_limits() {
         properties.getPrompt().setNaverLimit(2);
         properties.getPrompt().setGoogleLimit(1);
         when(keywordRepository.findByLastSeenAtGreaterThanEqual(any())).thenReturn(List.of(
@@ -159,7 +162,25 @@ class SearchKeywordSelectorTest {
         List<KeywordCandidate> result = selector.selectForPrompt();
 
         assertThat(result).extracting(KeywordCandidate::keyword)
-                .containsExactly("네이버오십", "네이버열", "구글둘");
+                .containsExactly("구글둘", "네이버오십", "네이버열");
+    }
+
+    @Test
+    void naver_keywords_without_intent_terms_are_excluded() {
+        properties.getNaver().setIntentTerms(List.of("밸런스", "질문", "vs"));
+        when(keywordRepository.findByLastSeenAtGreaterThanEqual(any())).thenReturn(List.of(
+                naver("발로란트", 119700),
+                naver("모바일게임", 19910),
+                naver("커플밸런스게임", 9910),
+                naver("커플질문리스트", 500),
+                naver("짜장 VS 짬뽕", 300),
+                google("연인 연락 빈도", 1)));
+
+        List<KeywordCandidate> result = selector.selectForPrompt();
+
+        // 구글 키워드는 의도어가 없어도 통과(실제 노출 검색어), 네이버는 의도어 포함만, 대소문자·공백 무시
+        assertThat(result).extracting(KeywordCandidate::keyword)
+                .containsExactly("연인 연락 빈도", "커플밸런스게임", "커플질문리스트", "짜장 VS 짬뽕");
     }
 
     @Test

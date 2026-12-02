@@ -66,10 +66,13 @@ public class NaverSearchAdKeywordClient {
             }
         }
 
+        // 의도어가 들어간 키워드를 먼저 두고 검색량 순으로 자른다. 힌트를 늘리면 "롤" 같은
+        // 무관한 고검색량 키워드가 maxKeywords를 채워 롱테일 의도 키워드가 잘리는 걸 막는다.
         return new ArrayList<>(merged.values()).stream()
-                .sorted(Comparator.comparing(
-                        (CollectedKeyword k) -> k.monthlySearchVolume() == null ? -1 : k.monthlySearchVolume())
-                        .reversed())
+                .sorted(Comparator.comparing((CollectedKeyword k) -> !KeywordNormalizer.matchesIntent(k.keyword(), naver.getIntentTerms()))
+                        .thenComparing(Comparator.comparing(
+                                (CollectedKeyword k) -> k.monthlySearchVolume() == null ? -1 : k.monthlySearchVolume())
+                                .reversed()))
                 .limit(naver.getMaxKeywords())
                 .toList();
     }

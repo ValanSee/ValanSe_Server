@@ -140,6 +140,22 @@ class NaverSearchAdKeywordClientTest {
     }
 
     @Test
+    void keeps_intent_keywords_before_high_volume_ones_when_limiting() {
+        properties.getNaver().setHintKeywords(List.of("a"));
+        properties.getNaver().setIntentTerms(List.of("밸런스"));
+        properties.getNaver().setMaxKeywords(2);
+        server.expect(once(), requestTo(org.hamcrest.Matchers.startsWith(BASE)))
+                .andRespond(withSuccess(json("{\"keywordList\":["
+                        + "{\"relKeyword\":\"롤\",\"monthlyPcQcCnt\":90000,\"monthlyMobileQcCnt\":40000},"
+                        + "{\"relKeyword\":\"무료게임\",\"monthlyPcQcCnt\":50000,\"monthlyMobileQcCnt\":9000},"
+                        + "{\"relKeyword\":\"초능력밸런스게임\",\"monthlyPcQcCnt\":20,\"monthlyMobileQcCnt\":30}]}"),
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client().fetch()).extracting(CollectedKeyword::keyword)
+                .containsExactly("초능력밸런스게임", "롤");
+    }
+
+    @Test
     void sign_matches_hmac_sha256_base64() throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec("secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
