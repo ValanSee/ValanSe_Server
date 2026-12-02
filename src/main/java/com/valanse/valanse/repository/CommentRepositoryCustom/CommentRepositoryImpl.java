@@ -156,7 +156,10 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom {
                 .from(comment)
                 .join(comment.member, member)
                 .join(comment.commentGroup.vote, vote)
-                .join(vote.member, voteOwner)
+                // 탈퇴(soft delete)한 투표 작성자는 조인하지 않아 퍼지된 투표(vote.member null)와
+                // 똑같이 익명화된다 - inner join이면 둘 다 내 댓글 목록에서 누락되거나
+                // 탈퇴 작성자 정보가 그대로 노출된다.
+                .leftJoin(vote.member, voteOwner).on(voteOwner.deletedAt.isNull())
                 .leftJoin(voteOwner.profile, voteOwnerProfile)
                 .leftJoin(comment.voteOption, voteOption)
                 .where(
