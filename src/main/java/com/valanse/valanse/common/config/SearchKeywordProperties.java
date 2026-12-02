@@ -29,7 +29,7 @@ public class SearchKeywordProperties {
     @Positive
     private int reuseCooldownDays = 56;
 
-    private List<String> brandTerms = new ArrayList<>(List.of("발란세", "valanse", "valsense", "valance"));
+    private List<String> brandTerms = new ArrayList<>(List.of("발란세", "valanse", "valsense", "valance", "vistanse"));
 
     private final Naver naver = new Naver();
 
@@ -106,7 +106,15 @@ public class SearchKeywordProperties {
         private String customerId = "";
 
         private List<String> hintKeywords = new ArrayList<>(List.of(
-                "밸런스게임", "커플밸런스게임", "연애밸런스게임", "음식밸런스게임", "친구밸런스게임"));
+                "밸런스게임", "커플밸런스게임", "연애밸런스게임", "음식밸런스게임", "친구밸런스게임",
+                "밸런스게임질문", "밸런스게임주제", "커플질문", "이상형월드컵", "양자택일"));
+
+        // 네이버 연관 키워드는 광고 카테고리 기준이라 "롤", "무료게임"처럼 주제와 무관한
+        // 고검색량 키워드가 섞인다. 이 단어 중 하나를 포함한 키워드만 프롬프트 후보로 쓴다.
+        // 비우면 필터를 끈다.
+        private List<String> intentTerms = new ArrayList<>(List.of(
+                "밸런스", "vs", "양자택일", "이지선다", "고르기", "고른다면", "선택", "질문",
+                "월드컵", "논쟁", "토론", "주제추천"));
 
         @Positive
         private int maxKeywords = 200;
@@ -153,6 +161,14 @@ public class SearchKeywordProperties {
 
         public void setMaxKeywords(int maxKeywords) {
             this.maxKeywords = maxKeywords;
+        }
+
+        public List<String> getIntentTerms() {
+            return intentTerms;
+        }
+
+        public void setIntentTerms(List<String> intentTerms) {
+            this.intentTerms = intentTerms;
         }
     }
 
