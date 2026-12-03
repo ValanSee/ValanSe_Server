@@ -90,6 +90,30 @@ class MemberBlockIntegrationTest {
     }
 
     @Test
+    @DisplayName("차단한 회원이 탈퇴하면 차단 목록에서 즉시 제외되고, 활동 중인 회원은 그대로 남는다")
+    void withdrawnBlockedMemberIsExcludedFromList() {
+        Member me = saveMember("block-withdraw-me", "나");
+        Member active = saveMember("block-withdraw-active", "활동중");
+        Member toWithdraw = saveMember("block-withdraw-target", "탈퇴예정");
+
+        memberBlockService.block(me.getId(), active.getId());
+        memberBlockService.block(me.getId(), toWithdraw.getId());
+
+        // 탈퇴 전: 둘 다 보인다
+        assertThat(memberBlockService.getBlocks(me.getId()).blocks())
+                .extracting(MemberBlockListResponse.BlockedMember::memberId)
+                .containsExactly(toWithdraw.getId(), active.getId());
+
+        // member_block 관계는 그대로 둔 채 탈퇴(soft delete)만 한다 - 퍼지 전 상태를 재현
+        toWithdraw.softDelete();
+        memberRepository.saveAndFlush(toWithdraw);
+
+        assertThat(memberBlockService.getBlocks(me.getId()).blocks())
+                .extracting(MemberBlockListResponse.BlockedMember::memberId)
+                .containsExactly(active.getId());
+    }
+
+    @Test
     @DisplayName("자기 자신 차단은 400, 존재하지 않거나 탈퇴한 회원 차단은 404")
     void blockValidation() {
         Member me = saveMember("block-validate-me", "나");
