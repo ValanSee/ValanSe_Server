@@ -327,6 +327,62 @@ class DiscordWebhookClientTest {
         server.verify();
     }
 
+    @Test
+    @DisplayName("주간 랭킹 정산 완료는 초록색 embed로 주차와 상세를 전송한다")
+    void WeeklyRankingEvent_SETTLED는_초록색이다() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        DiscordAlertProperties properties = new DiscordAlertProperties();
+        properties.setWebhookUrl("https://discord.test/api/webhooks/1/token");
+        DiscordWebhookClient client = new DiscordWebhookClient(builder.build(), properties);
+
+        server.expect(once(), requestTo("https://discord.test/api/webhooks/1/token?wait=true"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "username": "ValanSe Weekly Ranking",
+                          "allowed_mentions": {"parse": []},
+                          "embeds": [{
+                            "title": "주간 랭킹 정산",
+                            "color": 3066993,
+                            "fields": [
+                              {"name": "주차", "value": "2026-11-30", "inline": true},
+                              {"name": "상세", "value": "1위 일등 · 120P · 보상 100P", "inline": false}
+                            ]
+                          }]
+                        }
+                        """, false))
+                .andRespond(withNoContent());
+
+        client.send(WeeklyRankingEvent.settled(java.time.LocalDate.of(2026, 11, 30), "1위 일등 · 120P · 보상 100P"));
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("주간 랭킹 정산 실패는 빨간색 embed로 전송한다")
+    void WeeklyRankingEvent_FAILED는_빨간색이다() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        DiscordAlertProperties properties = new DiscordAlertProperties();
+        properties.setWebhookUrl("https://discord.test/api/webhooks/1/token");
+        DiscordWebhookClient client = new DiscordWebhookClient(builder.build(), properties);
+
+        server.expect(once(), requestTo("https://discord.test/api/webhooks/1/token?wait=true"))
+                .andExpect(content().json("""
+                        {"embeds": [{"title": "주간 랭킹 정산 실패", "color": 15158332,
+                          "fields": [{"name": "주차", "value": "2026-11-30", "inline": true},
+                                     {"name": "상세", "value": "IllegalStateException: boom", "inline": false}]}]}
+                        """, false))
+                .andRespond(withNoContent());
+
+        client.send(WeeklyRankingEvent.failed(java.time.LocalDate.of(2026, 11, 30), "IllegalStateException: boom"));
+
+        server.verify();
+    }
+
     private TestClient testClient() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

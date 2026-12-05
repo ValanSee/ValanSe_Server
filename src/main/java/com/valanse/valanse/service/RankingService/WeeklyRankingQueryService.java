@@ -62,6 +62,13 @@ public class WeeklyRankingQueryService {
         return Optional.empty();
     }
 
+    /**
+     * 캐시를 거치지 않고 그 주 상위 limit 명을 새로 집계합니다. 정산처럼 최신 값이 필요한 곳에서 씁니다.
+     */
+    public List<RankRow> computeTop(WeekRange range, int limit) {
+        return toRankRows(weeklyRankingQueryRepository.findTop(range.startUtc(), range.endUtc(), limit), 1);
+    }
+
     private List<RankRow> cachedTop(WeekRange range) {
         Instant now = clock.instant();
         CachedTop cached = topCache.get(range.weekStart());
@@ -69,8 +76,7 @@ public class WeeklyRankingQueryService {
             return cached.rows();
         }
         topCache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
-        List<RankRow> rows = toRankRows(
-                weeklyRankingQueryRepository.findTop(range.startUtc(), range.endUtc(), TOP_SIZE), 1);
+        List<RankRow> rows = computeTop(range, TOP_SIZE);
         topCache.put(range.weekStart(), new CachedTop(rows, now.plus(CACHE_TTL)));
         return rows;
     }

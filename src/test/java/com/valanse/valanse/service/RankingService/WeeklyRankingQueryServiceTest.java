@@ -18,6 +18,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -74,6 +75,19 @@ class WeeklyRankingQueryServiceTest {
         assertThat(service.top(week, 20)).hasSize(2);
         assertThat(service.top(week, 1)).extracting(RankRow::memberId).containsExactly(1L);
         verify(queryRepository, times(1)).findTop(any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("computeTop 은 캐시를 거치지 않고 매번 새로 조회한다")
+    void computeTop은_캐시를_거치지_않는다() {
+        service.top(week, 20);
+
+        List<RankRow> fresh = service.computeTop(week, 3);
+        service.computeTop(week, 3);
+
+        assertThat(fresh).extracting(RankRow::memberId).containsExactly(1L);
+        verify(queryRepository, times(1)).findTop(any(), any(), eq(20));
+        verify(queryRepository, times(2)).findTop(any(), any(), eq(3));
     }
 
     /** 테스트에서 시간을 앞으로 돌릴 수 있는 고정 시계입니다. */

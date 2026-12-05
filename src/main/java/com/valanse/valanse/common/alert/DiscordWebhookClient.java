@@ -50,6 +50,10 @@ public class DiscordWebhookClient {
         sendWithRetry("daily-vote:" + event.type() + ":" + event.date(), payload(event));
     }
 
+    public void send(WeeklyRankingEvent event) {
+        sendWithRetry("weekly-ranking:" + event.type() + ":" + event.weekStart(), payload(event));
+    }
+
     private void sendWithRetry(String correlationId, Map<String, Object> payload) {
         if (!StringUtils.hasText(properties.getWebhookUrl())) {
             throw new IllegalStateException("Discord webhook URL is not configured.");
@@ -258,6 +262,26 @@ public class DiscordWebhookClient {
             case REPLACED, RESERVATION_CANCELLED -> 0xF1C40F;
             case NO_CANDIDATE, SETTLE_FAILED -> 0xE74C3C;
         };
+    }
+
+    private Map<String, Object> payload(WeeklyRankingEvent event) {
+        boolean settled = event.type() == WeeklyRankingEvent.Type.SETTLED;
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(field("주차", event.weekStart().toString(), true));
+        if (StringUtils.hasText(event.detail())) {
+            fields.add(field("상세", event.detail(), false));
+        }
+
+        Map<String, Object> embed = Map.of(
+                "title", settled ? "주간 랭킹 정산" : "주간 랭킹 정산 실패",
+                "color", settled ? 0x2ECC71 : 0xE74C3C,
+                "fields", fields
+        );
+        return Map.of(
+                "username", "ValanSe Weekly Ranking",
+                "embeds", List.of(embed),
+                "allowed_mentions", Map.of("parse", List.of())
+        );
     }
 
     private Map<String, Object> fatalEmbed(ContentSeedRunEvent event) {
