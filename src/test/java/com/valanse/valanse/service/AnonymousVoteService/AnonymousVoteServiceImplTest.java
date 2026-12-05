@@ -355,4 +355,82 @@ class AnonymousVoteServiceImplTest {
         assertThat(second).isEqualTo(new AnonymousClaimResult(0, 0, 0));
         assertThat(total()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("claim: 탈퇴(soft delete)한 회원은 404 MEMBER_NOT_FOUND")
+    void claim_withdrawnMember_notFound() {
+        Member member = newMember();
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+        entityManager.flush();
+        entityManager.createNativeQuery("update member set deleted_at = ? where id = ?")
+                .setParameter(1, LocalDateTime.now()).setParameter(2, member.getId()).executeUpdate();
+        entityManager.clear();
+
+        assertThatThrownBy(() -> service.claim(member.getId(), anonId))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("claim: 한 번에 이전·병합·폐기가 섞여도 (1,1,1), 카운터와 회원 표가 맞고 재호출해도 투표당 회원 표는 1개")
+    void claim_mixed_claimedMergedDropped() {
+        Member member = newMember();
+        // vote(=claimed 대상)에 익명 표
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+
+        // mergeVote: 회원 표 B 가 이미 있고 익명 표 A
+        Vote mergeVote = voteRepository.saveAndFlush(Vote.builder()
+                .category(VoteCategory.ETC).title("병합").content("본문").totalVoteCount(0).build());
+        VoteOption mergeA = voteOptionRepository.saveAndFlush(VoteOption.builder()
+                .vote(mergeVote).content("A").label(VoteLabel.A).voteCount(0).build());
+        VoteOption mergeB = voteOptionRepository.saveAndFlush(VoteOption.builder()
+                .vote(mergeVote).content("B").label(VoteLabel.B).voteCount(1).build());
+        mergeVote.setTotalVoteCount(1);
+        voteRepository.saveAndFlush(mergeVote);
+        memberVoteOptionRepository.saveAndFlush(MemberVoteOption.builder()
+                .member(member).vote(mergeVote).voteOption(mergeB).build());
+        service.processAnonymousVote(anonId, IP_A, mergeVote.getId(), mergeA.getId());
+
+        // dropVote: 익명 표 후 투표 삭제
+        Vote dropVote = voteRepository.saveAndFlush(Vote.builder()
+                .category(VoteCategory.ETC).title("폐기").content("본문").totalVoteCount(0).build());
+        VoteOption dropA = voteOptionRepository.saveAndFlush(VoteOption.builder()
+                .vote(dropVote).content("A").label(VoteLabel.A).voteCount(0).build());
+        voteOptionRepository.saveAndFlush(VoteOption.builder()
+                .vote(dropVote).content("B").label(VoteLabel.B).voteCount(0).build());
+        service.processAnonymousVote(anonId, IP_A, dropVote.getId(), dropA.getId());
+        dropVote.softDelete();
+        voteRepository.saveAndFlush(dropVote);
+        entityManager.clear();
+
+        AnonymousClaimResult result = service.claim(member.getId(), anonId);
+
+        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 1, 1));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
+        assertThat(total()).isEqualTo(1);
+        assertThat(count(optionA)).isEqualTo(1);
+        assertThat(voteRepository.findById(mergeVote.getId()).orElseThrow().getTotalVoteCount()).isEqualTo(1);
+        assertThat(count(mergeA)).isZero();
+        assertThat(count(mergeB)).isEqualTo(1);
+        assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId()).orElseThrow()
+                .getVoteOption().getId()).isEqualTo(optionA.getId());
+        assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), mergeVote.getId()).orElseThrow()
+                .getVoteOption().getId()).isEqualTo(mergeB.getId());
+
+        assertThat(service.claim(member.getId(), anonId)).isEqualTo(new AnonymousClaimResult(0, 0, 0));
+        entityManager.flush();
+        Number rows = (Number) entityManager.createNativeQuery(
+                "select count(*) from member_vote_option where member_id = ?")
+                .setParameter(1, member.getId()).getSingleResult();
+        assertThat(rows.intValue()).isEqualTo(2);
+        Number distinctVotes = (Number) entityManager.createNativeQuery(
+                "select count(distinct vote_id) from member_vote_option where member_id = ?")
+                .setParameter(1, member.getId()).getSingleResult();
+        assertThat(distinctVotes.intValue()).isEqualTo(2);
+    }
 }

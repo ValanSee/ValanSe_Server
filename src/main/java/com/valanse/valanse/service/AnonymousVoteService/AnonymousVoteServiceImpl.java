@@ -107,7 +107,7 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
     @Override
     @Transactional
     public AnonymousClaimResult claim(Long memberId, String anonId) {
-        Member member = memberRepository.findById(memberId)
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
                 .orElseThrow(() -> new ApiException(MemberErrorMessage.MEMBER_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
 
         // 동시에 두 claim 이 돌아도 교착이 생기지 않도록 vote id 오름차순으로 하나씩 잠근다.
@@ -142,7 +142,8 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
             }
             VoteOption anonOption = lockedOption.get();
 
-            if (memberVoteOptionRepository.findByMemberIdAndVoteId(memberId, voteId).isPresent()) {
+            // Vote 락 아래에서 회원 표를 잠가 최신값으로 읽는다(스냅샷 stale 로 인한 중복 insert·오삭제 방지).
+            if (memberVoteOptionRepository.findByMemberIdAndVoteIdForUpdate(memberId, voteId).isPresent()) {
                 // 회원 표가 우선. 익명 표는 지우고 그만큼 카운터를 뺀다.
                 anonymousVoteOptionRepository.delete(row);
                 anonOption.setVoteCount(decrementCount(anonOption.getVoteCount()));
