@@ -208,4 +208,46 @@ class RankingControllerTest {
                 .andExpect(status().is4xxClientError())
                 .andExpect(status().is(org.hamcrest.Matchers.not(404)));
     }
+
+    @Test
+    @DisplayName("지난주_1위_본인은_me가_담긴다")
+    void 지난주_1위_본인은_me가_담긴다() throws Exception {
+        Member winner = saveMember("일등");
+        resultRepository.saveAndFlush(WeeklyRankingResult.builder().weekStart(LocalDate.of(2026, 11, 16)).ranking(1)
+                .member(winner).nicknameSnapshot("일등").points(80).rewardPoint(100).build());
+
+        mockMvc.perform(get("/rankings/weekly/last").with(user(winner.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.me.rank").value(1))
+                .andExpect(jsonPath("$.me.points").value(80))
+                .andExpect(jsonPath("$.me.rewardPoint").value(100))
+                .andExpect(jsonPath("$.me.memberId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("지난주_입상하지_않은_회원은_me가_null")
+    void 지난주_입상하지_않은_회원은_me가_null() throws Exception {
+        Member winner = saveMember("일등");
+        Member other = saveMember("다른사람");
+        resultRepository.saveAndFlush(WeeklyRankingResult.builder().weekStart(LocalDate.of(2026, 11, 16)).ranking(1)
+                .member(winner).nicknameSnapshot("일등").points(80).rewardPoint(100).build());
+
+        mockMvc.perform(get("/rankings/weekly/last").with(user(other.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.winners.length()").value(1))
+                .andExpect(jsonPath("$.me").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @DisplayName("비로그인은_지난주_me가_null")
+    void 비로그인은_지난주_me가_null() throws Exception {
+        Member winner = saveMember("일등");
+        resultRepository.saveAndFlush(WeeklyRankingResult.builder().weekStart(LocalDate.of(2026, 11, 16)).ranking(1)
+                .member(winner).nicknameSnapshot("일등").points(80).rewardPoint(100).build());
+
+        mockMvc.perform(get("/rankings/weekly/last"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value(org.hamcrest.Matchers.hasKey("me")))
+                .andExpect(jsonPath("$.me").value(org.hamcrest.Matchers.nullValue()));
+    }
 }

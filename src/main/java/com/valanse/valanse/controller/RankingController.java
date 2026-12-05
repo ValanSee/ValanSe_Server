@@ -61,16 +61,31 @@ public class RankingController {
     @GetMapping("/weekly/last")
     public LastWeekRankingResponse getLastWeek() {
         LocalDate lastWeekStart = calculator.range(LocalDate.now(clock).minusWeeks(1)).weekStart();
-        List<LastWeekRankingResponse.Winner> winners = resultRepository.findWithMemberByWeekStart(lastWeekStart).stream()
+        List<WeeklyRankingResult> results = resultRepository.findWithMemberByWeekStart(lastWeekStart);
+        List<LastWeekRankingResponse.Winner> winners = results.stream()
                 .map(result -> new LastWeekRankingResponse.Winner(
                         result.getRanking(), visibleNickname(result), result.getPoints(), result.getRewardPoint()))
                 .toList();
-        return new LastWeekRankingResponse(lastWeekStart, winners);
+        return new LastWeekRankingResponse(lastWeekStart, winners, findMyResult(results, SecurityUtils.currentMemberIdOrNull()));
     }
 
     /** 정산 뒤 탈퇴했거나 삭제된 회원은 스냅샷 닉네임 대신 탈퇴 표시 이름으로 가립니다. */
     private static String visibleNickname(WeeklyRankingResult result) {
         Member member = result.getMember();
         return member == null || member.isWithdrawn() ? Member.WITHDRAWN_NICKNAME : result.getNicknameSnapshot();
+    }
+
+    /** 로그인한 회원이 지난주 입상자이고 탈퇴하지 않았으면 입상 정보를, 아니면 null 을 반환합니다. */
+    private static LastWeekRankingResponse.Me findMyResult(List<WeeklyRankingResult> results, Long memberId) {
+        if (memberId == null) {
+            return null;
+        }
+        return results.stream()
+                .filter(result -> result.getMember() != null
+                        && !result.getMember().isWithdrawn()
+                        && memberId.equals(result.getMember().getId()))
+                .findFirst()
+                .map(result -> new LastWeekRankingResponse.Me(result.getRanking(), result.getPoints(), result.getRewardPoint()))
+                .orElse(null);
     }
 }
