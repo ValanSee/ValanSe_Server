@@ -54,8 +54,8 @@ public class MemberController {
 
     @Operation(
             summary = "회원 프로필 정보 저장",
-            description = "닉네임, 성별, 나이, MBTI 정보를 저장하거나 수정합니다. 모든 필드가 채워진 경우에만 저장됩니다. " +
-                    "MBTI는 IE와 TF를 모두 선택해야 하며, 최종 MBTI는 4자리여야 합니다 (예: ENFP)."
+            description = "닉네임, 성별, 나이, MBTI 정보를 저장하거나 수정합니다. 닉네임만 필수이고 성별·나이·MBTI는 선택입니다 " +
+                    "(보내지 않으면 비어 있는 값으로 저장). MBTI를 입력할 때는 IE와 TF를 모두 선택해야 하며, 최종 MBTI는 4자리여야 합니다 (예: ENFP)."
     )
     /**
      * Profile 데이터를 저장하는 메서드입니다.
@@ -67,21 +67,10 @@ public class MemberController {
             throw new ApiException(MemberErrorMessage.NICKNAME_REQUIRED.message(), HttpStatus.BAD_REQUEST);
         }
 
-        if (dto.gender() == null) {
-            throw new ApiException(MemberErrorMessage.GENDER_REQUIRED.message(), HttpStatus.BAD_REQUEST);
-        }
-
-        if (dto.age() == null) {
-            throw new ApiException(MemberErrorMessage.AGE_REQUIRED.message(), HttpStatus.BAD_REQUEST);
-        }
-
-        // MBTI 검증 (Service에서도 한 번 더 검증)
-        if (dto.mbtiIe() == null || dto.mbtiTf() == null) {
-            throw new ApiException(MemberErrorMessage.MBTI_REQUIRED.message(), HttpStatus.BAD_REQUEST);
-        }
-
-        if (dto.mbti() == null || dto.mbti().length() != 4) {
-            throw new ApiException(MemberErrorMessage.MBTI_INVALID_LENGTH.message(), HttpStatus.BAD_REQUEST);
+        // 성별·나이·MBTI 는 선택 입력. MBTI 는 입력했다면 완전해야 한다 (Service 에서도 한 번 더 검증)
+        MemberErrorMessage mbtiError = dto.mbtiError();
+        if (mbtiError != null) {
+            throw new ApiException(mbtiError.message(), HttpStatus.BAD_REQUEST);
         }
 
         memberProfileService.saveOrUpdateProfile(dto);

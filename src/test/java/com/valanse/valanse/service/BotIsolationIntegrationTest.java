@@ -123,6 +123,29 @@ class BotIsolationIntegrationTest {
     }
 
     @Test
+    @DisplayName("연령 통계는 나이를 입력하지 않은 회원의 투표를 빼고 집계한다 (NPE 없음)")
+    void ageStats_SkipMembersWithoutAge() {
+        Member creator = saveMember("age-null-creator", false);
+        saveProfile(creator, Gender.MALE, Age.TWENTY);
+        Vote vote = saveVoteWithOptions(creator);
+        VoteOption option = vote.getVoteOptions().get(0);
+
+        Member withAge = saveMember("age-null-with-age", false);
+        saveProfile(withAge, Gender.FEMALE, Age.THIRTY);
+        voteService.processVote(withAge.getId(), vote.getId(), option.getId());
+
+        Member withoutAge = saveMember("age-null-without-age", false);
+        saveProfile(withoutAge, null, null);
+        voteService.processVote(withoutAge.getId(), vote.getId(), option.getId());
+
+        VoteAgeResultResponseDto result = voteResultQueryRepository.findVoteResultByAge(vote.getId());
+
+        VoteAgeResultResponseDto.AgeGroupStats stats = result.getAgeRatios().get(option.getLabel().name());
+        assertThat(stats.getTotalCount()).isEqualTo(1);
+        assertThat(stats.getAgeGroups().get("30대").getVoteCount()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("MBTI 통계는 봇 투표를 제외한다")
     void mbtiStats_ExcludeBotVotes() {
         Member creator = saveMember("mbti-stats-creator", false);
