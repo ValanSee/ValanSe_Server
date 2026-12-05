@@ -184,6 +184,23 @@ public class VoteController {
     }
 
     @Operation(
+            summary = "익명 투표를 로그인 회원 표로 이전",
+            description = "로그인 직후 호출합니다. X-Anon-Id 헤더(UUID, 형식이 아니면 400)의 익명 투표를 현재 회원에게 옮깁니다. " +
+                    "회원 표가 없으면 같은 선택지로 회원 표를 만들고(claimed), 이미 있으면 회원 표를 유지하고 익명 표를 빼며(merged), " +
+                    "삭제된 투표의 익명 표는 지우기만 합니다(dropped). 다시 호출하면 (0,0,0) 입니다. 포인트·오늘의 밸런스 참여는 소급하지 않습니다."
+    )
+    /**
+     * 이 브라우저의 익명 투표를 로그인한 회원에게 이전하는 메서드입니다.
+     */
+    @PostMapping("/anonymous/claim")
+    public ResponseEntity<AnonymousClaimResult> claimAnonymousVotes(
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+        return ResponseEntity.ok(anonymousVoteService.claim(userId, validAnonId));
+    }
+
+    @Operation(
             summary = "밸런스 게임 클릭했을 때 화면 불러오기",
             description = "ID를 통해 특정 투표의 상세 정보(제목, 옵션, 카테고리 등)를 조회합니다. 카테고리는 ENUM타입으로 LOVE, FOOD, ETC 만 존재합니다."
     )

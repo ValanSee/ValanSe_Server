@@ -3,15 +3,22 @@ package com.valanse.valanse.service.AnonymousVoteService;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.message.VoteErrorMessage;
 import com.valanse.valanse.domain.DailyVote;
+import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.VoteOption;
 import com.valanse.valanse.domain.enums.DailyVoteSource;
+import com.valanse.valanse.domain.enums.Role;
+import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.domain.enums.VoteCategory;
 import com.valanse.valanse.domain.enums.VoteLabel;
+import com.valanse.valanse.domain.mapping.MemberVoteOption;
+import com.valanse.valanse.dto.Vote.AnonymousClaimResult;
 import com.valanse.valanse.dto.Vote.VoteCancleResponseDto;
 import com.valanse.valanse.repository.AnonymousVoteOptionRepository;
 import com.valanse.valanse.repository.DailyVoteParticipationRepository;
 import com.valanse.valanse.repository.DailyVoteRepository;
+import com.valanse.valanse.repository.MemberRepository;
+import com.valanse.valanse.repository.MemberVoteOptionRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import com.valanse.valanse.service.PointService.PointService;
@@ -55,6 +62,8 @@ class AnonymousVoteServiceImplTest {
     @Autowired private DailyVoteParticipationRepository participationRepository;
     @Autowired private Clock clock;
     @Autowired private EntityManager entityManager;
+    @Autowired private MemberRepository memberRepository;
+    @Autowired private MemberVoteOptionRepository memberVoteOptionRepository;
     @MockBean private PointService pointService;
 
     private final TimeZone originalZone = TimeZone.getDefault();
@@ -249,5 +258,101 @@ class AnonymousVoteServiceImplTest {
         assertThat(res.getVoteOptionCount()).isEqualTo(1);
         assertThat(res.getDaily()).isNull();
         assertThat(participationRepository.count()).isZero();
+    }
+
+    // ---- claim ----
+
+    private Member newMember() {
+        String sid = "claim-" + System.nanoTime();
+        return memberRepository.saveAndFlush(Member.builder().socialId(sid).email(sid + "@example.com")
+                .name(sid).nickname(sid).role(Role.USER).socialType(SocialType.KAKAO).build());
+    }
+
+    private int total() {
+        return voteRepository.findById(vote.getId()).orElseThrow().getTotalVoteCount();
+    }
+
+    private int count(VoteOption option) {
+        return voteOptionRepository.findById(option.getId()).orElseThrow().getVoteCount();
+    }
+
+    @Test
+    @DisplayName("claim: 회원 표가 없으면 같은 옵션으로 회원 표를 만들고 익명 행을 지운다, 카운터 그대로")
+    void claim_noMemberVote_moves() {
+        Member member = newMember();
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+
+        AnonymousClaimResult result = service.claim(member.getId(), anonId);
+
+        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 0, 0));
+        MemberVoteOption mvo = memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId()).orElseThrow();
+        assertThat(mvo.getVoteOption().getId()).isEqualTo(optionA.getId());
+        assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
+        assertThat(total()).isEqualTo(1);
+        assertThat(count(optionA)).isEqualTo(1);
+        verifyNoInteractions(pointService);
+        assertThat(participationRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("claim: 회원 표가 있으면 회원 표 유지, 익명 행 삭제, 익명 옵션·total 1 감소")
+    void claim_memberAlreadyVoted_mergesAndDecrements() {
+        Member member = newMember();
+        memberVoteOptionRepository.saveAndFlush(MemberVoteOption.builder()
+                .member(member).vote(vote).voteOption(optionB).build());
+        optionB.setVoteCount(1);
+        vote.setTotalVoteCount(1);
+        voteOptionRepository.saveAndFlush(optionB);
+        voteRepository.saveAndFlush(vote);
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+        assertThat(total()).isEqualTo(2);
+
+        AnonymousClaimResult result = service.claim(member.getId(), anonId);
+
+        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 1, 0));
+        assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId()).orElseThrow()
+                .getVoteOption().getId()).isEqualTo(optionB.getId());
+        assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
+        assertThat(total()).isEqualTo(1);
+        assertThat(count(optionA)).isZero();
+        assertThat(count(optionB)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("claim: 삭제된 투표면 익명 행만 지우고 카운터는 그대로")
+    void claim_deletedVote_dropsRowOnly() {
+        Member member = newMember();
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+        vote.softDelete();
+        voteRepository.saveAndFlush(vote);
+        entityManager.clear();
+
+        AnonymousClaimResult result = service.claim(member.getId(), anonId);
+
+        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 0, 1));
+        entityManager.flush();
+        assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
+        assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId())).isEmpty();
+        Number totalRaw = (Number) entityManager.createNativeQuery("select total_vote_count from vote where id = ?")
+                .setParameter(1, vote.getId()).getSingleResult();
+        assertThat(totalRaw.intValue()).isEqualTo(1);
+        assertThat(count(optionA)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("claim: 두 번째 호출은 (0,0,0)")
+    void claim_twice_idempotent() {
+        Member member = newMember();
+        String anonId = anon();
+        service.processAnonymousVote(anonId, IP_A, vote.getId(), optionA.getId());
+
+        service.claim(member.getId(), anonId);
+        AnonymousClaimResult second = service.claim(member.getId(), anonId);
+
+        assertThat(second).isEqualTo(new AnonymousClaimResult(0, 0, 0));
+        assertThat(total()).isEqualTo(1);
     }
 }

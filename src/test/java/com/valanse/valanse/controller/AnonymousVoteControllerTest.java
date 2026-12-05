@@ -1,6 +1,8 @@
 package com.valanse.valanse.controller;
 
 import com.valanse.valanse.domain.Member;
+import com.valanse.valanse.domain.MemberProfile;
+import com.valanse.valanse.domain.enums.Gender;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.VoteOption;
 import com.valanse.valanse.domain.enums.Role;
@@ -9,6 +11,7 @@ import com.valanse.valanse.domain.enums.VoteCategory;
 import com.valanse.valanse.domain.enums.VoteLabel;
 import com.valanse.valanse.domain.mapping.AnonymousVoteOption;
 import com.valanse.valanse.repository.AnonymousVoteOptionRepository;
+import com.valanse.valanse.repository.MemberProfileRepository;
 import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
@@ -43,6 +46,7 @@ class AnonymousVoteControllerTest {
     @Autowired private VoteOptionRepository voteOptionRepository;
     @Autowired private AnonymousVoteOptionRepository anonymousVoteOptionRepository;
     @Autowired private MemberRepository memberRepository;
+    @Autowired private MemberProfileRepository memberProfileRepository;
 
     private Vote vote;
     private VoteOption optionA;
@@ -188,5 +192,45 @@ class AnonymousVoteControllerTest {
         mockMvc.perform(get(detailUrl()).header("X-Anon-Id", anonId).with(user(member.getId().toString())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hasVoted").value(false));
+    }
+
+    @Test
+    @DisplayName("claim 은 토큰 없이 호출하면 인증 오류(403)")
+    void claim_api_requiresAuth() throws Exception {
+        mockMvc.perform(post("/votes/anonymous/claim").header("X-Anon-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("claim 은 X-Anon-Id 가 없으면 400")
+    void claim_missingHeader_400() throws Exception {
+        mockMvc.perform(post("/votes/anonymous/claim").with(user("1")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("claim 뒤에는 성별 통계에 그 회원 표가 잡힌다")
+    void claim_statsIncludeAfterClaim() throws Exception {
+        String anonId = UUID.randomUUID().toString();
+        anonVote(anonId);
+        String sid = "claim-" + System.nanoTime();
+        Member member = memberRepository.save(Member.builder().socialId(sid).email(sid + "@example.com")
+                .name(sid).nickname(sid).role(Role.USER).socialType(SocialType.KAKAO).build());
+        memberProfileRepository.save(MemberProfile.builder().member(member).nickname(sid).gender(Gender.FEMALE).build());
+
+        mockMvc.perform(get("/votes/" + vote.getId() + "/gender/female"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(0));
+
+        mockMvc.perform(post("/votes/anonymous/claim").header("X-Anon-Id", anonId)
+                        .with(user(member.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimed").value(1))
+                .andExpect(jsonPath("$.merged").value(0))
+                .andExpect(jsonPath("$.dropped").value(0));
+
+        mockMvc.perform(get("/votes/" + vote.getId() + "/gender/female"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1));
     }
 }

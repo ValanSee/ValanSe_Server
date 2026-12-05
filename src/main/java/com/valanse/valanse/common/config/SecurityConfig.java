@@ -119,6 +119,7 @@ public class SecurityConfig {
                         // POST - 인증 필요 (로그인해야 가능)
                         .requestMatchers(HttpMethod.POST, "/votes").authenticated()
                         .requestMatchers(HttpMethod.POST, "/votes/*/vote-options/*/anonymous").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/votes/anonymous/claim").authenticated()
                         .requestMatchers(HttpMethod.POST, "/votes/*/vote-options/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/votes/*/comments").authenticated()
                         .requestMatchers(HttpMethod.POST, "/comments/*/like").authenticated()

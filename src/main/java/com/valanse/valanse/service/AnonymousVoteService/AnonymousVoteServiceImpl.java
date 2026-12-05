@@ -2,12 +2,18 @@ package com.valanse.valanse.service.AnonymousVoteService;
 
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.config.AnonymousVoteProperties;
+import com.valanse.valanse.common.message.MemberErrorMessage;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.VoteOption;
 import com.valanse.valanse.domain.mapping.AnonymousVoteOption;
+import com.valanse.valanse.domain.mapping.MemberVoteOption;
+import com.valanse.valanse.dto.Vote.AnonymousClaimResult;
 import com.valanse.valanse.dto.Vote.VoteCancleResponseDto;
 import com.valanse.valanse.repository.AnonymousVoteOptionRepository;
+import com.valanse.valanse.repository.MemberRepository;
+import com.valanse.valanse.repository.MemberVoteOptionRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import lombok.RequiredArgsConstructor;
@@ -19,10 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 /**
- * 비회원(익명) 투표를 처리하는 서비스 코드입니다. 카운터만 갱신하며 작성자 포인트, 오늘의 밸런스 참여·스트릭은 다루지 않습니다.
+ * 비회원(익명) 투표를 처리하는 서비스 코드입니다. 카운터만 갱신하며 작성자 포인트, 오늘의 밸런스 참여·스트릭은 다루지 않습니다(claim 포함).
  */
 @Service
 @RequiredArgsConstructor
@@ -31,6 +38,8 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
     private final VoteRepository voteRepository;
     private final VoteOptionRepository voteOptionRepository;
     private final AnonymousVoteOptionRepository anonymousVoteOptionRepository;
+    private final MemberVoteOptionRepository memberVoteOptionRepository;
+    private final MemberRepository memberRepository;
     private final AnonymousVoteProperties properties;
     private final Clock clock;
 
@@ -95,6 +104,66 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
         return new VoteCancleResponseDto(isVoted, vote.getTotalVoteCount(), voteOptionId, updatedOptionCount);
     }
 
+    @Override
+    @Transactional
+    public AnonymousClaimResult claim(Long memberId, String anonId) {
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new ApiException(MemberErrorMessage.MEMBER_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+
+        // 동시에 두 claim 이 돌아도 교착이 생기지 않도록 vote id 오름차순으로 하나씩 잠근다.
+        List<Long> voteIds = anonymousVoteOptionRepository.findVoteIdsByAnonIdOrderByVoteId(anonId);
+
+        int claimed = 0;
+        int merged = 0;
+        int dropped = 0;
+
+        for (Long voteId : voteIds) {
+            // 락 순서는 회원 경로와 같게 Vote → VoteOption. 삭제된 투표는 @Where 로 걸러져 비어 있다.
+            Optional<Vote> lockedVote = findVoteForUpdate(voteId)
+                    .filter(v -> v.getDeletedAt() == null);
+            // Vote 락을 잡은 뒤 익명 행을 다시 잠가 읽는다. 그사이 취소됐거나 다른 claim 이 옮겼으면 건너뛴다.
+            Optional<AnonymousVoteOption> lockedRow =
+                    anonymousVoteOptionRepository.findByAnonIdAndVoteIdForUpdate(anonId, voteId);
+            if (lockedRow.isEmpty()) {
+                continue;
+            }
+            AnonymousVoteOption row = lockedRow.get();
+            if (lockedVote.isEmpty()) {
+                anonymousVoteOptionRepository.delete(row);
+                dropped++;
+                continue;
+            }
+            Vote vote = lockedVote.get();
+            Optional<VoteOption> lockedOption = findVoteOptionForUpdate(row.getVoteOption().getId());
+            if (lockedOption.isEmpty()) {
+                anonymousVoteOptionRepository.delete(row);
+                dropped++;
+                continue;
+            }
+            VoteOption anonOption = lockedOption.get();
+
+            if (memberVoteOptionRepository.findByMemberIdAndVoteId(memberId, voteId).isPresent()) {
+                // 회원 표가 우선. 익명 표는 지우고 그만큼 카운터를 뺀다.
+                anonymousVoteOptionRepository.delete(row);
+                anonOption.setVoteCount(decrementCount(anonOption.getVoteCount()));
+                vote.setTotalVoteCount(decrementCount(vote.getTotalVoteCount()));
+                voteOptionRepository.save(anonOption);
+                voteRepository.save(vote);
+                merged++;
+            } else {
+                // 같은 옵션으로 회원 표를 만든다. 카운트는 이미 익명 표로 잡혀 있으므로 그대로 둔다.
+                // 익명 행을 먼저 지우고 flush 해서 (회원 표 insert 실패 시에도) 상태가 꼬이지 않게 한다.
+                anonymousVoteOptionRepository.delete(row);
+                anonymousVoteOptionRepository.flush();
+                saveMemberVoteOption(MemberVoteOption.builder()
+                        .member(member).vote(vote).voteOption(anonOption).build());
+                claimed++;
+            }
+        }
+
+        return new AnonymousClaimResult(claimed, merged, dropped);
+    }
+
     private Optional<Vote> findVoteForUpdate(Long voteId) {
         Optional<Vote> lockedVote = voteRepository.findByIdForUpdate(voteId);
         if (lockedVote != null && lockedVote.isPresent()) {
@@ -115,6 +184,15 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
         try {
             anonymousVoteOptionRepository.save(option);
             anonymousVoteOptionRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw new ApiException(VoteErrorMessage.VOTE_ALREADY_PROCESSED.message(), HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private void saveMemberVoteOption(MemberVoteOption option) {
+        try {
+            memberVoteOptionRepository.save(option);
+            memberVoteOptionRepository.flush();
         } catch (DataIntegrityViolationException e) {
             throw new ApiException(VoteErrorMessage.VOTE_ALREADY_PROCESSED.message(), HttpStatus.BAD_REQUEST);
         }
