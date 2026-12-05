@@ -233,4 +233,27 @@ class AnonymousVoteControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalCount").value(1));
     }
+
+    @Test
+    @DisplayName("성별 통계에는 익명 표가 포함되지 않는다")
+    void stats_excludeAnonymous() throws Exception {
+        String sid = "stats-" + System.nanoTime();
+        Member member = memberRepository.save(Member.builder().socialId(sid).email(sid + "@example.com")
+                .name(sid).nickname(sid).role(Role.USER).socialType(SocialType.KAKAO).build());
+        memberProfileRepository.save(MemberProfile.builder().member(member).nickname(sid).gender(Gender.MALE).build());
+
+        mockMvc.perform(post("/votes/" + vote.getId() + "/vote-options/" + optionA.getId())
+                        .with(user(member.getId().toString())))
+                .andExpect(status().isOk());
+        for (int i = 0; i < 3; i++) {
+            anonVote(UUID.randomUUID().toString());
+        }
+
+        mockMvc.perform(get(detailUrl()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalVoteCount").value(4));
+        mockMvc.perform(get("/votes/" + vote.getId() + "/gender/male"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1));
+    }
 }
