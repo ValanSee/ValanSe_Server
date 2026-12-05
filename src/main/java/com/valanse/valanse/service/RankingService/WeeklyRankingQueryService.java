@@ -69,6 +69,11 @@ public class WeeklyRankingQueryService {
         return toRankRows(weeklyRankingQueryRepository.findTop(range.startUtc(), range.endUtc(), limit), 1);
     }
 
+    /** 상위 목록 캐시를 비웁니다. 시계를 고정하는 테스트에서만 씁니다. */
+    public void clearCacheForTest() {
+        topCache.clear();
+    }
+
     private List<RankRow> cachedTop(WeekRange range) {
         Instant now = clock.instant();
         CachedTop cached = topCache.get(range.weekStart());

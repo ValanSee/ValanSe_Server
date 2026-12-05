@@ -1,6 +1,8 @@
 package com.valanse.valanse.controller;
 
 import com.valanse.valanse.common.auth.SecurityUtils;
+import com.valanse.valanse.domain.Member;
+import com.valanse.valanse.domain.WeeklyRankingResult;
 import com.valanse.valanse.dto.Ranking.LastWeekRankingResponse;
 import com.valanse.valanse.dto.Ranking.WeeklyRankingResponse;
 import com.valanse.valanse.repository.WeeklyRankingResultRepository;
@@ -59,10 +61,16 @@ public class RankingController {
     @GetMapping("/weekly/last")
     public LastWeekRankingResponse getLastWeek() {
         LocalDate lastWeekStart = calculator.range(LocalDate.now(clock).minusWeeks(1)).weekStart();
-        List<LastWeekRankingResponse.Winner> winners = resultRepository.findByWeekStartOrderByRankingAsc(lastWeekStart).stream()
+        List<LastWeekRankingResponse.Winner> winners = resultRepository.findWithMemberByWeekStart(lastWeekStart).stream()
                 .map(result -> new LastWeekRankingResponse.Winner(
-                        result.getRanking(), result.getNicknameSnapshot(), result.getPoints(), result.getRewardPoint()))
+                        result.getRanking(), visibleNickname(result), result.getPoints(), result.getRewardPoint()))
                 .toList();
         return new LastWeekRankingResponse(lastWeekStart, winners);
+    }
+
+    /** 정산 뒤 탈퇴했거나 삭제된 회원은 스냅샷 닉네임 대신 탈퇴 표시 이름으로 가립니다. */
+    private static String visibleNickname(WeeklyRankingResult result) {
+        Member member = result.getMember();
+        return member == null || member.isWithdrawn() ? Member.WITHDRAWN_NICKNAME : result.getNicknameSnapshot();
     }
 }
