@@ -230,7 +230,7 @@ class MemberBlockIntegrationTest {
                 .doesNotContain(abuserVote.getId());
 
         // 공유 링크로 들어오는 상세 조회는 차단 여부와 상관없이 가능하고 authorId를 내려준다
-        assertThat(voteService.getVoteDetailById(abuserVote.getId()).getAuthorId()).isEqualTo(abuser.getId());
+        assertThat(voteService.getVoteDetailById(abuserVote.getId(), null).getAuthorId()).isEqualTo(abuser.getId());
     }
 
     @Test

@@ -1,11 +1,15 @@
 package com.valanse.valanse.controller;
 
+import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.VoteOption;
+import com.valanse.valanse.domain.enums.Role;
+import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.domain.enums.VoteCategory;
 import com.valanse.valanse.domain.enums.VoteLabel;
 import com.valanse.valanse.domain.mapping.AnonymousVoteOption;
 import com.valanse.valanse.repository.AnonymousVoteOptionRepository;
+import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +26,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +42,7 @@ class AnonymousVoteControllerTest {
     @Autowired private VoteRepository voteRepository;
     @Autowired private VoteOptionRepository voteOptionRepository;
     @Autowired private AnonymousVoteOptionRepository anonymousVoteOptionRepository;
+    @Autowired private MemberRepository memberRepository;
 
     private Vote vote;
     private VoteOption optionA;
@@ -118,5 +125,68 @@ class AnonymousVoteControllerTest {
         List<AnonymousVoteOption> rows = anonymousVoteOptionRepository.findAll();
         assertThat(rows).hasSize(1);
         assertThat(rows.get(0).getIpHash()).hasSize(64).matches("[0-9a-f]{64}").doesNotContain("1.1.1.1");
+    }
+
+    private String detailUrl() {
+        return "/votes/" + vote.getId();
+    }
+
+    private void anonVote(String anonId) throws Exception {
+        mockMvc.perform(post(url()).header("X-Anon-Id", anonId)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("익명으로 투표한 뒤 같은 헤더로 상세 조회하면 hasVoted true, 선택 라벨 A")
+    void detail_anonVoted_hasVotedTrue() throws Exception {
+        String anonId = UUID.randomUUID().toString();
+        anonVote(anonId);
+
+        mockMvc.perform(get(detailUrl()).header("X-Anon-Id", anonId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVoted").value(true))
+                .andExpect(jsonPath("$.votedOptionLabel").value("A"));
+    }
+
+    @Test
+    @DisplayName("다른 익명 ID 로 상세 조회하면 hasVoted false")
+    void detail_otherAnon_false() throws Exception {
+        anonVote(UUID.randomUUID().toString());
+
+        mockMvc.perform(get(detailUrl()).header("X-Anon-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVoted").value(false))
+                .andExpect(jsonPath("$.votedOptionLabel").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("헤더 없이 상세 조회하면 hasVoted false")
+    void detail_noHeader_false() throws Exception {
+        anonVote(UUID.randomUUID().toString());
+
+        mockMvc.perform(get(detailUrl()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVoted").value(false));
+    }
+
+    @Test
+    @DisplayName("형식이 잘못된 헤더는 무시하고 200, hasVoted false")
+    void detail_badHeader_200_false() throws Exception {
+        mockMvc.perform(get(detailUrl()).header("X-Anon-Id", "not-a-uuid"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVoted").value(false));
+    }
+
+    @Test
+    @DisplayName("로그인 회원은 익명 헤더를 무시한다")
+    void detail_loggedIn_ignoresAnonHeader() throws Exception {
+        String anonId = UUID.randomUUID().toString();
+        anonVote(anonId);
+        String sid = "detail-" + System.nanoTime();
+        Member member = memberRepository.save(Member.builder().socialId(sid).email(sid + "@example.com")
+                .name(sid).nickname(sid).role(Role.USER).socialType(SocialType.KAKAO).build());
+
+        mockMvc.perform(get(detailUrl()).header("X-Anon-Id", anonId).with(user(member.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVoted").value(false));
     }
 }

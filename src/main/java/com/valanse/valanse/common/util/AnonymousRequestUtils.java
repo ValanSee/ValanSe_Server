@@ -5,6 +5,7 @@ import com.valanse.valanse.common.message.VoteErrorMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -19,17 +20,24 @@ public final class AnonymousRequestUtils {
      * X-Anon-Id 헤더를 검증하고 소문자 표준 UUID 문자열로 반환합니다. 형식이 아니면 400 입니다.
      */
     public static String requireAnonId(String header) {
+        return parseAnonId(header).orElseThrow(AnonymousRequestUtils::invalid);
+    }
+
+    /**
+     * X-Anon-Id 헤더를 검증하되 예외를 던지지 않고, 형식이 아니면 빈 값을 반환합니다.
+     */
+    public static Optional<String> parseAnonId(String header) {
         if (header == null || header.isBlank()) {
-            throw invalid();
+            return Optional.empty();
         }
         String value = header.trim();
         if (value.length() != 36) {
-            throw invalid();
+            return Optional.empty();
         }
         try {
-            return UUID.fromString(value).toString();
+            return Optional.of(UUID.fromString(value).toString());
         } catch (IllegalArgumentException e) {
-            throw invalid();
+            return Optional.empty();
         }
     }
 

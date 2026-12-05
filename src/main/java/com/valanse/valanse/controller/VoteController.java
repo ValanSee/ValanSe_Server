@@ -191,8 +191,10 @@ public class VoteController {
      * VoteDetail 정보를 조회하는 메서드입니다.
      */
     @GetMapping("/{voteId}")
-    public ResponseEntity<VoteDetailResponse> getVoteDetail(@PathVariable("voteId") Long voteId) {
-        VoteDetailResponse response = voteService.getVoteDetailById(voteId);
+    public ResponseEntity<VoteDetailResponse> getVoteDetail(
+            @PathVariable("voteId") Long voteId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        VoteDetailResponse response = voteService.getVoteDetailById(voteId, anonId);
         return ResponseEntity.ok(response);
     }
 
