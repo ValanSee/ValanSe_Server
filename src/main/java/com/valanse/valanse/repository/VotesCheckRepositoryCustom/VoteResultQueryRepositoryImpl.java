@@ -135,7 +135,8 @@ public class VoteResultQueryRepositoryImpl implements VoteResultQueryRepository 
                 .join(mvo.voteOption, option)
                 .join(mvo.member, member)
                 .join(member.profile, profile)
-                .where(mvo.voteOption.vote.id.eq(voteId), member.isBot.isFalse())
+                // 나이는 선택 입력이라 비어 있는 회원은 연령 통계에서 뺀다 (null 이면 convertAgeToLabel 에서 NPE)
+                .where(mvo.voteOption.vote.id.eq(voteId), member.isBot.isFalse(), profile.age.isNotNull())
                 .groupBy(option.label, profile.age, option.content)
                 .fetch();
 

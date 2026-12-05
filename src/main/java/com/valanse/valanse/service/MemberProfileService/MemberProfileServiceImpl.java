@@ -55,14 +55,13 @@ public class MemberProfileServiceImpl implements MemberProfileService {
 
         validateNickname(dto.nickname());
 
-        // ✅ 추가: MBTI 검증
-        if (dto.mbtiIe() == null || dto.mbtiTf() == null) {
-            throw apiException(MemberErrorMessage.MBTI_REQUIRED, HttpStatus.BAD_REQUEST);
+        // MBTI 는 선택 입력. 입력했다면 IE·TF·4자리가 모두 있어야 한다
+        MemberErrorMessage mbtiError = dto.mbtiError();
+        if (mbtiError != null) {
+            throw apiException(mbtiError, HttpStatus.BAD_REQUEST);
         }
-
-        if (dto.mbti() == null || dto.mbti().length() != 4) {
-            throw apiException(MemberErrorMessage.MBTI_INVALID_LENGTH, HttpStatus.BAD_REQUEST);
-        }
+        // 비어 있는 MBTI 는 빈 문자열이 아니라 null 로 저장한다
+        String mbti = dto.hasNoMbti() ? null : dto.mbti();
 
         // 기존 프로필 조회
         Optional<MemberProfile> existingProfileOpt = memberProfileRepository.findByMemberId(userId);
@@ -79,7 +78,7 @@ public class MemberProfileServiceImpl implements MemberProfileService {
             }
 
             // 기존 객체에 값만 덮어쓰기
-            profile.update(dto.nickname(), dto.gender(), dto.age(), dto.mbtiIe(), dto.mbtiTf(), dto.mbti());
+            profile.update(dto.nickname(), dto.gender(), dto.age(), dto.mbtiIe(), dto.mbtiTf(), mbti);
             memberProfileRepository.save(profile);
         } else {
             // ✅ 신규 생성: 무조건 중복 체크 (soft delete된 회원 닉네임 제외)
@@ -95,7 +94,7 @@ public class MemberProfileServiceImpl implements MemberProfileService {
                     .age(dto.age())
                     .mbtiIe(dto.mbtiIe())
                     .mbtiTf(dto.mbtiTf())
-                    .mbti(dto.mbti())
+                    .mbti(mbti)
                     .build();
 
             MemberProfile savedProfile = memberProfileRepository.save(newProfile);
