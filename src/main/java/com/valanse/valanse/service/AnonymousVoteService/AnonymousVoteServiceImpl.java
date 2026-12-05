@@ -1,0 +1,128 @@
+package com.valanse.valanse.service.AnonymousVoteService;
+
+import com.valanse.valanse.common.api.ApiException;
+import com.valanse.valanse.common.config.AnonymousVoteProperties;
+import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.domain.Vote;
+import com.valanse.valanse.domain.VoteOption;
+import com.valanse.valanse.domain.mapping.AnonymousVoteOption;
+import com.valanse.valanse.dto.Vote.VoteCancleResponseDto;
+import com.valanse.valanse.repository.AnonymousVoteOptionRepository;
+import com.valanse.valanse.repository.VoteOptionRepository;
+import com.valanse.valanse.repository.VoteRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+/**
+ * 비회원(익명) 투표를 처리하는 서비스 코드입니다. 카운터만 갱신하며 작성자 포인트, 오늘의 밸런스 참여·스트릭은 다루지 않습니다.
+ */
+@Service
+@RequiredArgsConstructor
+public class AnonymousVoteServiceImpl implements AnonymousVoteService {
+
+    private final VoteRepository voteRepository;
+    private final VoteOptionRepository voteOptionRepository;
+    private final AnonymousVoteOptionRepository anonymousVoteOptionRepository;
+    private final AnonymousVoteProperties properties;
+    private final Clock clock;
+
+    @Override
+    @Transactional
+    public VoteCancleResponseDto processAnonymousVote(String anonId, String ipHash, Long voteId, Long voteOptionId) {
+        // 락 순서는 회원 경로와 같게 Vote → VoteOption 으로 유지한다.
+        Vote vote = findVoteForUpdate(voteId)
+                .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+
+        VoteOption newVoteOption = findVoteOptionForUpdate(voteOptionId)
+                .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_OPTION_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+
+        if (newVoteOption.getVote() == null || !voteId.equals(newVoteOption.getVote().getId())) {
+            throw new ApiException(VoteErrorMessage.VOTE_OPTION_NOT_BELONG_TO_VOTE.message(), HttpStatus.BAD_REQUEST);
+        }
+
+        Optional<AnonymousVoteOption> existingVote = anonymousVoteOptionRepository.findByAnonIdAndVoteId(anonId, voteId);
+
+        boolean isVoted;
+        int updatedOptionCount;
+
+        if (existingVote.isPresent()) {
+            AnonymousVoteOption existing = existingVote.get();
+            VoteOption oldVoteOption = existing.getVoteOption();
+
+            if (oldVoteOption.getId().equals(voteOptionId)) {
+                // 같은 선택지를 다시 누르면 취소
+                anonymousVoteOptionRepository.delete(existing);
+                oldVoteOption.setVoteCount(decrementCount(oldVoteOption.getVoteCount()));
+                vote.setTotalVoteCount(decrementCount(vote.getTotalVoteCount()));
+                isVoted = false;
+                updatedOptionCount = oldVoteOption.getVoteCount();
+            } else {
+                // 다른 선택지면 기존 행을 update (delete 후 insert 는 unique 제약 순서 문제가 생길 수 있음)
+                existing.changeVoteOption(newVoteOption);
+                oldVoteOption.setVoteCount(decrementCount(oldVoteOption.getVoteCount()));
+                newVoteOption.setVoteCount(incrementCount(newVoteOption.getVoteCount()));
+                voteOptionRepository.save(oldVoteOption);
+                isVoted = true;
+                updatedOptionCount = newVoteOption.getVoteCount();
+            }
+        } else {
+            // 새 투표일 때만 IP 한도를 검사한다. 기존 기록의 취소·재선택은 막지 않는다.
+            LocalDateTime since = LocalDateTime.now(clock).minusHours(24);
+            if (anonymousVoteOptionRepository.countByVoteIdAndIpHashAndCreatedAtAfter(voteId, ipHash, since)
+                    >= properties.getIpDailyLimit()) {
+                throw new ApiException(VoteErrorMessage.ANONYMOUS_VOTE_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
+            }
+            saveAnonymousVoteOption(AnonymousVoteOption.builder()
+                    .anonId(anonId).vote(vote).voteOption(newVoteOption).ipHash(ipHash).build());
+            newVoteOption.setVoteCount(incrementCount(newVoteOption.getVoteCount()));
+            vote.setTotalVoteCount(incrementCount(vote.getTotalVoteCount()));
+            isVoted = true;
+            updatedOptionCount = newVoteOption.getVoteCount();
+        }
+
+        voteRepository.save(vote);
+        voteOptionRepository.save(newVoteOption);
+
+        return new VoteCancleResponseDto(isVoted, vote.getTotalVoteCount(), voteOptionId, updatedOptionCount);
+    }
+
+    private Optional<Vote> findVoteForUpdate(Long voteId) {
+        Optional<Vote> lockedVote = voteRepository.findByIdForUpdate(voteId);
+        if (lockedVote != null && lockedVote.isPresent()) {
+            return lockedVote;
+        }
+        return voteRepository.findById(voteId);
+    }
+
+    private Optional<VoteOption> findVoteOptionForUpdate(Long voteOptionId) {
+        Optional<VoteOption> lockedVoteOption = voteOptionRepository.findByIdForUpdate(voteOptionId);
+        if (lockedVoteOption != null && lockedVoteOption.isPresent()) {
+            return lockedVoteOption;
+        }
+        return voteOptionRepository.findById(voteOptionId);
+    }
+
+    private void saveAnonymousVoteOption(AnonymousVoteOption option) {
+        try {
+            anonymousVoteOptionRepository.save(option);
+            anonymousVoteOptionRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw new ApiException(VoteErrorMessage.VOTE_ALREADY_PROCESSED.message(), HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private int incrementCount(Integer count) {
+        return (count == null ? 0 : count) + 1;
+    }
+
+    private int decrementCount(Integer count) {
+        return Math.max(0, (count == null ? 0 : count) - 1);
+    }
+}
