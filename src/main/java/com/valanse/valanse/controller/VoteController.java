@@ -6,6 +6,10 @@ import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.util.AnonymousIpHasher;
+import com.valanse.valanse.common.util.AnonymousRequestUtils;
+import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.PinType;
 import com.valanse.valanse.domain.enums.Role;
@@ -52,6 +56,8 @@ public class VoteController {
     private final VoteService voteService;
     private final MemberService memberService;
     private final ObjectMapper objectMapper;
+    private final AnonymousVoteService anonymousVoteService;
+    private final AnonymousIpHasher anonymousIpHasher;
 
     @GetMapping("/mine/created")
     @Operation(
@@ -155,6 +161,26 @@ public class VoteController {
 
         // 서비스의 처리 결과를 HTTP 200 OK 상태 코드와 함께 클라이언트에게 반환합니다.
         return ResponseEntity.ok(response);
+    }
+
+    @Operation(
+            summary = "비회원 투표 선택, 취소, 재선택",
+            description = "로그인 없이 투표합니다. X-Anon-Id 헤더에 클라이언트가 발급한 UUID 를 넣어야 하며 형식이 아니면 400 입니다. " +
+                    "같은 투표에서 같은 IP 로 24시간 안에 새로 투표할 수 있는 수는 제한되며 초과하면 429 입니다. " +
+                    "응답 형식은 회원 투표와 같고 daily 는 항상 null 입니다."
+    )
+    /**
+     * 비회원의 투표 선택, 취소, 재선택을 처리하는 메서드입니다.
+     */
+    @PostMapping("/{voteId}/vote-options/{voteOptionId}/anonymous")
+    public ResponseEntity<VoteCancleResponseDto> processAnonymousVote(
+            @PathVariable("voteId") Long voteId,
+            @PathVariable("voteOptionId") Long voteOptionId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId,
+            HttpServletRequest request) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        String ipHash = anonymousIpHasher.hash(AnonymousRequestUtils.clientIp(request));
+        return ResponseEntity.ok(anonymousVoteService.processAnonymousVote(validAnonId, ipHash, voteId, voteOptionId));
     }
 
     @Operation(
