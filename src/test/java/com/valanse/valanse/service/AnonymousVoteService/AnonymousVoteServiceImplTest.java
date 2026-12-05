@@ -15,6 +15,7 @@ import com.valanse.valanse.repository.DailyVoteRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import com.valanse.valanse.service.PointService.PointService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,6 +57,7 @@ class AnonymousVoteServiceImplTest {
     @Autowired private EntityManager entityManager;
     @MockBean private PointService pointService;
 
+    private final TimeZone originalZone = TimeZone.getDefault();
     private Vote vote;
     private VoteOption optionA;
     private VoteOption optionB;
@@ -66,6 +70,44 @@ class AnonymousVoteServiceImplTest {
                 .vote(vote).content("A").label(VoteLabel.A).voteCount(0).build());
         optionB = voteOptionRepository.saveAndFlush(VoteOption.builder()
                 .vote(vote).content("B").label(VoteLabel.B).voteCount(0).build());
+    }
+
+    @AfterEach
+    void restoreZone() {
+        TimeZone.setDefault(originalZone);
+    }
+
+    private void ageRows(String anonId, long hours) {
+        entityManager.flush();
+        entityManager.createNativeQuery("update anonymous_vote_option set created_at = ? where anon_id = ?")
+                .setParameter(1, LocalDateTime.now().minusHours(hours))
+                .setParameter(2, anonId)
+                .executeUpdate();
+        entityManager.clear();
+    }
+
+    @Test
+    @DisplayName("IP 한도 창은 JVM 이 UTC 여도 24시간이다 (23시간 전 기록은 포함, 25시간 전은 제외)")
+    void ipLimit_windowIs24Hours_whenJvmZoneIsUtc() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        String old23a = anon();
+        String old23b = anon();
+        String old25 = anon();
+        for (String id : new String[]{old23a, old23b, old25}) {
+            service.processAnonymousVote(id, IP_A, vote.getId(), optionA.getId());
+        }
+        service.processAnonymousVote(anon(), IP_A, vote.getId(), optionA.getId());
+        service.processAnonymousVote(anon(), IP_A, vote.getId(), optionA.getId());
+        ageRows(old23a, 23);
+        ageRows(old23b, 23);
+        ageRows(old25, 25);
+
+        // 창 안: 23h 2건 + 최근 2건 = 4건 -> 새 삽입 허용 (5건째)
+        service.processAnonymousVote(anon(), IP_A, vote.getId(), optionA.getId());
+        // 이제 창 안 5건 -> 막힘 (25h 기록은 제외되어 있었음)
+        assertThatThrownBy(() -> service.processAnonymousVote(anon(), IP_A, vote.getId(), optionA.getId()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
     }
 
     private static String anon() {

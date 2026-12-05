@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 /**
@@ -74,7 +75,8 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
             }
         } else {
             // 새 투표일 때만 IP 한도를 검사한다. 기존 기록의 취소·재선택은 막지 않는다.
-            LocalDateTime since = LocalDateTime.now(clock).minusHours(24);
+            // created_at 은 JPA auditing(JVM 기본 시간대)으로 채워지므로 같은 기준으로 컷오프를 계산한다.
+            LocalDateTime since = LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).minusHours(24);
             if (anonymousVoteOptionRepository.countByVoteIdAndIpHashAndCreatedAtAfter(voteId, ipHash, since)
                     >= properties.getIpDailyLimit()) {
                 throw new ApiException(VoteErrorMessage.ANONYMOUS_VOTE_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
