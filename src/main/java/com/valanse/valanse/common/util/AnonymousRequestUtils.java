@@ -34,14 +34,19 @@ public final class AnonymousRequestUtils {
     }
 
     /**
-     * X-Forwarded-For 의 첫 값을 우선 사용하고, 없으면 원격 주소를 반환합니다.
+     * X-Forwarded-For 의 마지막 값을 우선 사용하고, 없으면 원격 주소를 반환합니다.
+     * 앞단 nginx 가 클라이언트가 보낸 값을 보존한 채 실제 접속 주소를 맨 뒤에 덧붙이므로,
+     * 첫 값은 클라이언트가 임의로 바꿀 수 있어 IP 한도 우회에 쓰일 수 있습니다.
      */
     public static String clientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
-            String first = forwarded.split(",")[0].trim();
-            if (!first.isEmpty()) {
-                return first;
+            String[] tokens = forwarded.split(",");
+            for (int i = tokens.length - 1; i >= 0; i--) {
+                String token = tokens[i].trim();
+                if (!token.isEmpty()) {
+                    return token;
+                }
             }
         }
         return request.getRemoteAddr();

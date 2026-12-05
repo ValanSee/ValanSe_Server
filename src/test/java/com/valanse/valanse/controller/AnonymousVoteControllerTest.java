@@ -82,18 +82,29 @@ class AnonymousVoteControllerTest {
     }
 
     @Test
-    @DisplayName("X-Forwarded-For 첫 값으로 IP 가 묶여 6번째에 429")
-    void xForwardedFor_firstIpUsed() throws Exception {
+    @DisplayName("X-Forwarded-For 마지막 값으로 IP 가 묶여 6번째에 429")
+    void xForwardedFor_lastIpUsed() throws Exception {
         for (int i = 0; i < 5; i++) {
             mockMvc.perform(post(url())
                             .header("X-Anon-Id", UUID.randomUUID().toString())
-                            .header("X-Forwarded-For", "1.1.1.1, 2.2.2.2"))
+                            .header("X-Forwarded-For", "9.9.9." + i + ", 1.1.1.1"))
                     .andExpect(status().isOk());
         }
         mockMvc.perform(post(url())
                         .header("X-Anon-Id", UUID.randomUUID().toString())
-                        .header("X-Forwarded-For", "1.1.1.1, 2.2.2.2"))
+                        .header("X-Forwarded-For", "9.9.9.99, 1.1.1.1"))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    @DisplayName("첫 값이 같아도 마지막 값이 다르면 제한되지 않는다")
+    void xForwardedFor_differentLast_notLimited() throws Exception {
+        for (int i = 0; i < 6; i++) {
+            mockMvc.perform(post(url())
+                            .header("X-Anon-Id", UUID.randomUUID().toString())
+                            .header("X-Forwarded-For", "9.9.9.9, 1.1.1." + i))
+                    .andExpect(status().isOk());
+        }
     }
 
     @Test
@@ -101,7 +112,7 @@ class AnonymousVoteControllerTest {
     void ipHash_notRawIp() throws Exception {
         mockMvc.perform(post(url())
                         .header("X-Anon-Id", UUID.randomUUID().toString())
-                        .header("X-Forwarded-For", "1.1.1.1, 2.2.2.2"))
+                        .header("X-Forwarded-For", "2.2.2.2, 1.1.1.1"))
                 .andExpect(status().isOk());
 
         List<AnonymousVoteOption> rows = anonymousVoteOptionRepository.findAll();
