@@ -3,6 +3,7 @@ package com.valanse.valanse.common.util;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.message.VoteErrorMessage;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import org.springframework.http.HttpStatus;
 
 import java.util.Optional;
@@ -47,7 +48,14 @@ public final class AnonymousRequestUtils {
      * 첫 값은 클라이언트가 임의로 바꿀 수 있어 IP 한도 우회에 쓰일 수 있습니다.
      */
     public static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
+        // ForwardedHeaderFilter hides the header and rewrites remoteAddr to its first value.
+        // Read the original request so nginx's appended (last) value remains available.
+        HttpServletRequest original = request;
+        while (original instanceof HttpServletRequestWrapper wrapper
+                && wrapper.getRequest() instanceof HttpServletRequest nested) {
+            original = nested;
+        }
+        String forwarded = original.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
             String[] tokens = forwarded.split(",");
             for (int i = tokens.length - 1; i >= 0; i--) {
@@ -57,7 +65,7 @@ public final class AnonymousRequestUtils {
                 }
             }
         }
-        return request.getRemoteAddr();
+        return original.getRemoteAddr();
     }
 
     private static ApiException invalid() {
