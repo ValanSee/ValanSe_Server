@@ -344,6 +344,47 @@ class PointServiceImplTest {
     }
 
     @Test
+    @DisplayName("주간 랭킹 1위 포인트는 100점 지급된다")
+    void WEEKLY_RANK_1은_100포인트() {
+        assertDailyPointGiven(PointType.WEEKLY_RANK_1, 100L);
+    }
+
+    @Test
+    @DisplayName("주간 랭킹 2위 포인트는 50점 지급된다")
+    void WEEKLY_RANK_2는_50포인트() {
+        assertDailyPointGiven(PointType.WEEKLY_RANK_2, 50L);
+    }
+
+    @Test
+    @DisplayName("주간 랭킹 3위 포인트는 30점 지급된다")
+    void WEEKLY_RANK_3은_30포인트() {
+        assertDailyPointGiven(PointType.WEEKLY_RANK_3, 30L);
+    }
+
+    @Test
+    @DisplayName("주간 랭킹 포인트 유형의 설명 문구")
+    void 주간랭킹_유형_설명() {
+        Long memberId = 1L;
+        Member member = Member.builder().id(memberId).build();
+        List<PointHistory> histories = Arrays.asList(
+            PointHistory.builder().id(1L).member(member).amount(100L).type(PointType.WEEKLY_RANK_1).build(),
+            PointHistory.builder().id(2L).member(member).amount(50L).type(PointType.WEEKLY_RANK_2).build(),
+            PointHistory.builder().id(3L).member(member).amount(30L).type(PointType.WEEKLY_RANK_3).build()
+        );
+        when(memberRepository.findByIdAndDeletedAtIsNull(memberId)).thenReturn(Optional.of(member));
+        when(pointHistoryRepository.findByMemberIdOrderByCreatedAtDescIdDesc(memberId, PageRequest.of(0, 10)))
+            .thenReturn(new SliceImpl<>(histories, PageRequest.of(0, 10), false));
+        when(pointHistoryRepository.findByMemberId(memberId)).thenReturn(histories);
+
+        List<PointHistoryResponse.PointHistoryItem> items =
+            pointService.getPointHistory(memberId, PageRequest.of(0, 10)).pointHistory();
+
+        assertThat(items.get(0).typeDescription()).isEqualTo("주간 랭킹 1위");
+        assertThat(items.get(1).typeDescription()).isEqualTo("주간 랭킹 2위");
+        assertThat(items.get(2).typeDescription()).isEqualTo("주간 랭킹 3위");
+    }
+
+    @Test
     @DisplayName("출석·연속 참여 포인트 유형의 설명 문구")
     void 출석_연속참여_유형_설명() {
         Long memberId = 1L;

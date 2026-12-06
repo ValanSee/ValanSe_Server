@@ -53,6 +53,9 @@ public class PointServiceImpl implements PointService {
     private static final long DAILY_STREAK_3_POINT = 5L;
     private static final long DAILY_STREAK_7_POINT = 10L;
     private static final long DAILY_STREAK_30_POINT = 30L;
+    private static final long WEEKLY_RANK_1_POINT = 100L;
+    private static final long WEEKLY_RANK_2_POINT = 50L;
+    private static final long WEEKLY_RANK_3_POINT = 30L;
 
     // 댓글 포인트 일일 최대 획득 횟수
     private static final long COMMENT_DAILY_LIMIT = 3L;
@@ -99,6 +102,9 @@ public class PointServiceImpl implements PointService {
             case DAILY_STREAK_3 -> DAILY_STREAK_3_POINT;
             case DAILY_STREAK_7 -> DAILY_STREAK_7_POINT;
             case DAILY_STREAK_30 -> DAILY_STREAK_30_POINT;
+            case WEEKLY_RANK_1 -> WEEKLY_RANK_1_POINT;
+            case WEEKLY_RANK_2 -> WEEKLY_RANK_2_POINT;
+            case WEEKLY_RANK_3 -> WEEKLY_RANK_3_POINT;
             case TITLE_PURCHASE -> throw new ApiException(PointErrorMessage.INVALID_REWARD_TYPE.message(), HttpStatus.BAD_REQUEST);
         };
 
@@ -228,6 +234,9 @@ public class PointServiceImpl implements PointService {
             case DAILY_STREAK_3 -> "오늘의 밸런스 3일 연속";
             case DAILY_STREAK_7 -> "오늘의 밸런스 7일 연속";
             case DAILY_STREAK_30 -> "오늘의 밸런스 30일 연속";
+            case WEEKLY_RANK_1 -> "주간 랭킹 1위";
+            case WEEKLY_RANK_2 -> "주간 랭킹 2위";
+            case WEEKLY_RANK_3 -> "주간 랭킹 3위";
             case TITLE_PURCHASE -> "칭호 구매";
         };
     }
