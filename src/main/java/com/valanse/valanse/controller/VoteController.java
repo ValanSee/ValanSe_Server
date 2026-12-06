@@ -6,6 +6,10 @@ import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.util.AnonymousIpHasher;
+import com.valanse.valanse.common.util.AnonymousRequestUtils;
+import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.PinType;
 import com.valanse.valanse.domain.enums.Role;
@@ -52,6 +56,8 @@ public class VoteController {
     private final VoteService voteService;
     private final MemberService memberService;
     private final ObjectMapper objectMapper;
+    private final AnonymousVoteService anonymousVoteService;
+    private final AnonymousIpHasher anonymousIpHasher;
 
     @GetMapping("/mine/created")
     @Operation(
@@ -158,6 +164,43 @@ public class VoteController {
     }
 
     @Operation(
+            summary = "비회원 투표 선택, 취소, 재선택",
+            description = "로그인 없이 투표합니다. X-Anon-Id 헤더에 클라이언트가 발급한 UUID 를 넣어야 하며 형식이 아니면 400 입니다. " +
+                    "같은 투표에서 같은 IP 로 24시간 안에 새로 투표할 수 있는 수는 제한되며 초과하면 429 입니다. " +
+                    "응답 형식은 회원 투표와 같고 daily 는 항상 null 입니다."
+    )
+    /**
+     * 비회원의 투표 선택, 취소, 재선택을 처리하는 메서드입니다.
+     */
+    @PostMapping("/{voteId}/vote-options/{voteOptionId}/anonymous")
+    public ResponseEntity<VoteCancleResponseDto> processAnonymousVote(
+            @PathVariable("voteId") Long voteId,
+            @PathVariable("voteOptionId") Long voteOptionId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId,
+            HttpServletRequest request) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        String ipHash = anonymousIpHasher.hash(AnonymousRequestUtils.clientIp(request));
+        return ResponseEntity.ok(anonymousVoteService.processAnonymousVote(validAnonId, ipHash, voteId, voteOptionId));
+    }
+
+    @Operation(
+            summary = "익명 투표를 로그인 회원 표로 이전",
+            description = "로그인 직후 호출합니다. X-Anon-Id 헤더(UUID, 형식이 아니면 400)의 익명 투표를 현재 회원에게 옮깁니다. " +
+                    "회원 표가 없으면 같은 선택지로 회원 표를 만들고(claimed), 이미 있으면 회원 표를 유지하고 익명 표를 빼며(merged), " +
+                    "삭제된 투표의 익명 표는 지우기만 합니다(dropped). 다시 호출하면 (0,0,0) 입니다. 포인트·오늘의 밸런스 참여는 소급하지 않습니다."
+    )
+    /**
+     * 이 브라우저의 익명 투표를 로그인한 회원에게 이전하는 메서드입니다.
+     */
+    @PostMapping("/anonymous/claim")
+    public ResponseEntity<AnonymousClaimResult> claimAnonymousVotes(
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+        return ResponseEntity.ok(anonymousVoteService.claim(userId, validAnonId));
+    }
+
+    @Operation(
             summary = "밸런스 게임 클릭했을 때 화면 불러오기",
             description = "ID를 통해 특정 투표의 상세 정보(제목, 옵션, 카테고리 등)를 조회합니다. 카테고리는 ENUM타입으로 LOVE, FOOD, ETC 만 존재합니다."
     )
@@ -165,8 +208,10 @@ public class VoteController {
      * VoteDetail 정보를 조회하는 메서드입니다.
      */
     @GetMapping("/{voteId}")
-    public ResponseEntity<VoteDetailResponse> getVoteDetail(@PathVariable("voteId") Long voteId) {
-        VoteDetailResponse response = voteService.getVoteDetailById(voteId);
+    public ResponseEntity<VoteDetailResponse> getVoteDetail(
+            @PathVariable("voteId") Long voteId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        VoteDetailResponse response = voteService.getVoteDetailById(voteId, anonId);
         return ResponseEntity.ok(response);
     }
 

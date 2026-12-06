@@ -11,7 +11,9 @@ import com.valanse.valanse.domain.enums.PointType;
 import com.valanse.valanse.domain.enums.Role;
 import com.valanse.valanse.domain.enums.VoteCategory;
 import com.valanse.valanse.domain.enums.VoteLabel;
+import com.valanse.valanse.domain.mapping.AnonymousVoteOption;
 import com.valanse.valanse.domain.mapping.MemberVoteOption;
+import com.valanse.valanse.common.util.AnonymousRequestUtils;
 import com.valanse.valanse.dto.DailyVote.DailyVoteReward;
 import com.valanse.valanse.dto.DailyVote.DailyVoteStatus;
 import com.valanse.valanse.dto.DailyVote.DailyVoteStreak;
@@ -61,6 +63,7 @@ public class VoteServiceImpl implements VoteService {
     private final MemberRepository memberRepository;
     private final VoteOptionRepository voteOptionRepository;
     private final MemberVoteOptionRepository memberVoteOptionRepository;
+    private final AnonymousVoteOptionRepository anonymousVoteOptionRepository;
     private final CommentGroupRepository commentGroupRepository;
     private final MemberProfileTitleRepository memberProfileTitleRepository;
     private final MemberBlockRepository memberBlockRepository;
@@ -552,7 +555,7 @@ public class VoteServiceImpl implements VoteService {
      * 투표 상세 정보와 현재 사용자의 투표 여부를 함께 조회하는 메서드입니다.
      */
     @Override
-    public VoteDetailResponse getVoteDetailById(Long voteId) {
+    public VoteDetailResponse getVoteDetailById(Long voteId, String anonId) {
         Vote vote = voteRepository.findById(voteId)
                 .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
 
@@ -599,6 +602,14 @@ public class VoteServiceImpl implements VoteService {
             if (userVote.isPresent()) {
                 hasVoted = true;
                 votedOptionLabel = userVote.get().getVoteOption().getLabel().name();
+            }
+        } else {
+            // 비로그인일 때만 X-Anon-Id 를 본다. 형식이 잘못된 헤더는 무시한다.
+            Optional<AnonymousVoteOption> anonVote = AnonymousRequestUtils.parseAnonId(anonId)
+                    .flatMap(id -> anonymousVoteOptionRepository.findByAnonIdAndVoteId(id, voteId));
+            if (anonVote.isPresent()) {
+                hasVoted = true;
+                votedOptionLabel = anonVote.get().getVoteOption().getLabel().name();
             }
         }
         // --- 추가된 로직 끝 ---

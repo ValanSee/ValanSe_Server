@@ -65,6 +65,7 @@ class VoteServiceImplTest {
     @Mock private VoteRepository voteRepository;
     @Mock private MemberRepository memberRepository;
     @Mock private MemberVoteOptionRepository memberVoteOptionRepository;
+    @Mock private AnonymousVoteOptionRepository anonymousVoteOptionRepository;
     @Mock private CommentGroupRepository commentGroupRepository;
     @Mock private VoteOptionRepository voteOptionRepository;
     @Mock private MemberProfileRepository memberProfileRepository;
@@ -516,7 +517,7 @@ class VoteServiceImplTest {
     void 투표상세조회_없는ID() {
         when(voteRepository.findById(any())).thenReturn(Optional.empty());
 
-        ApiException ex = assertThrows(ApiException.class, () -> voteService.getVoteDetailById(999L));
+        ApiException ex = assertThrows(ApiException.class, () -> voteService.getVoteDetailById(999L, null));
         assertThat(ex.getMessage()).isEqualTo("투표를 찾을 수 없습니다.");
         assertThat(ex.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -539,7 +540,7 @@ class VoteServiceImplTest {
 
         when(voteRepository.findById(10L)).thenReturn(Optional.of(vote));
 
-        VoteDetailResponse result = voteService.getVoteDetailById(10L);
+        VoteDetailResponse result = voteService.getVoteDetailById(10L, null);
 
         assertThat(result.getHasVoted()).isFalse();
         assertThat(result.getVotedOptionLabel()).isNull();
@@ -566,7 +567,7 @@ class VoteServiceImplTest {
         when(voteRepository.findById(10L)).thenReturn(Optional.of(vote));
         when(memberVoteOptionRepository.findByMemberIdAndVoteId(1L, 10L)).thenReturn(Optional.of(mvo));
 
-        VoteDetailResponse result = voteService.getVoteDetailById(10L);
+        VoteDetailResponse result = voteService.getVoteDetailById(10L, null);
 
         assertThat(result.getHasVoted()).isTrue();
         assertThat(result.getVotedOptionLabel()).isEqualTo("A");
@@ -591,7 +592,7 @@ class VoteServiceImplTest {
 
         when(voteRepository.findById(10L)).thenReturn(Optional.of(vote));
 
-        VoteDetailResponse result = voteService.getVoteDetailById(10L);
+        VoteDetailResponse result = voteService.getVoteDetailById(10L, null);
 
         assertThat(result.getOptions())
                 .extracting(VoteDetailResponse.VoteOptionDto::getLabel)

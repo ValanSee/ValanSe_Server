@@ -1,5 +1,7 @@
 package com.valanse.valanse.controller;
 
+import com.valanse.valanse.common.util.AnonymousIpHasher;
+import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.dto.Vote.PagedVoteResponse;
@@ -28,7 +30,9 @@ class VoteMinePaginationTest {
         VoteController controller = new VoteController(
                 mock(VoteService.class),
                 mock(MemberService.class),
-                mock(ObjectMapper.class)
+                mock(ObjectMapper.class),
+                mock(AnonymousVoteService.class),
+                mock(AnonymousIpHasher.class)
         );
         UserDetails userDetails = mock(UserDetails.class);
 
@@ -46,7 +50,9 @@ class VoteMinePaginationTest {
         VoteController controller = new VoteController(
                 voteService,
                 mock(MemberService.class),
-                mock(ObjectMapper.class)
+                mock(ObjectMapper.class),
+                mock(AnonymousVoteService.class),
+                mock(AnonymousIpHasher.class)
         );
         UserDetails userDetails = mock(UserDetails.class);
         PagedVoteResponse response = PagedVoteResponse.builder()
@@ -76,7 +82,9 @@ class VoteMinePaginationTest {
         VoteController controller = new VoteController(
                 voteService,
                 mock(MemberService.class),
-                mock(ObjectMapper.class)
+                mock(ObjectMapper.class),
+                mock(AnonymousVoteService.class),
+                mock(AnonymousIpHasher.class)
         );
         UserDetails userDetails = mock(UserDetails.class);
         PagedVoteResponse response = PagedVoteResponse.builder()
