@@ -334,6 +334,47 @@ class MemberProfileServiceImplTest {
     }
 
     @Test
+    @DisplayName("성별·나이·MBTI 없이 신규 프로필 생성 - 비어 있는 값으로 저장")
+    void 선택항목_없이_신규_프로필_생성_성공() {
+        MemberProfileRequest request = new MemberProfileRequest("선택안함", null, null, null, null, "");
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(member));
+        when(memberProfileRepository.findByMemberId(1L)).thenReturn(Optional.empty());
+        when(memberProfileRepository.existsByNicknameAndDeletedAtIsNull("선택안함")).thenReturn(false);
+
+        memberProfileService.saveOrUpdateProfile(request);
+
+        org.mockito.ArgumentCaptor<MemberProfile> captor = org.mockito.ArgumentCaptor.forClass(MemberProfile.class);
+        verify(memberProfileRepository).save(captor.capture());
+        MemberProfile saved = captor.getValue();
+        assertThat(saved.getGender()).isNull();
+        assertThat(saved.getAge()).isNull();
+        assertThat(saved.getMbti()).isNull();
+        assertThat(saved.getMbtiIe()).isNull();
+        assertThat(saved.getMbtiTf()).isNull();
+    }
+
+    @Test
+    @DisplayName("기존 프로필에서 성별·나이·MBTI 를 비우면 비어 있는 값으로 덮어쓴다")
+    void 선택항목_비우기_성공() {
+        MemberProfile existingProfile = MemberProfile.builder()
+                .member(member).nickname("기존닉네임")
+                .gender(Gender.MALE).age(Age.TWENTY)
+                .mbtiIe(MbtiIe.E).mbtiTf(MbtiTf.T).mbti("ENTP")
+                .build();
+        MemberProfileRequest request = new MemberProfileRequest("기존닉네임", null, null, null, null, null);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(member));
+        when(memberProfileRepository.findByMemberId(1L)).thenReturn(Optional.of(existingProfile));
+
+        memberProfileService.saveOrUpdateProfile(request);
+
+        assertThat(existingProfile.getGender()).isNull();
+        assertThat(existingProfile.getAge()).isNull();
+        assertThat(existingProfile.getMbti()).isNull();
+    }
+
+    @Test
     @DisplayName("MBTI 3글자 입력 - 'MBTI는 4자리여야 합니다' 에러")
     void MBTI_불완전_입력_실패() {
         MemberProfileRequest request = new MemberProfileRequest(

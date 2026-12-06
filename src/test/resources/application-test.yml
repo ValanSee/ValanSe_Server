@@ -69,3 +69,6 @@ cloudflare:
 purge:
   storage-delete:
     enabled: false
+
+anonymous-vote:
+  ip-salt: test-salt

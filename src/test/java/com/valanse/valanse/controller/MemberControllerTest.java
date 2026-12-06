@@ -163,6 +163,33 @@ class MemberControllerTest {
     }
 
     @Test
+    @DisplayName("프로필 저장 시 성별·나이·MBTI 없이 닉네임만 보내도 200 응답으로 저장한다")
+    void saveProfile_NicknameOnly_ReturnsOk() throws Exception {
+        MemberProfileRequest request = new MemberProfileRequest("테스터", null, null, null, null, null);
+
+        mockMvc.perform(post("/member/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        verify(memberProfileService).saveOrUpdateProfile(request);
+    }
+
+    @Test
+    @DisplayName("프로필 저장 시 웹이 보내던 OVER_FOURTY 도 OVER_FORTY 로 받는다")
+    void saveProfile_LegacyOverFourty_IsAccepted() throws Exception {
+        String body = "{\"nickname\":\"테스터\",\"gender\":\"FEMALE\",\"age\":\"OVER_FOURTY\"}";
+
+        mockMvc.perform(post("/member/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+
+        verify(memberProfileService).saveOrUpdateProfile(
+                new MemberProfileRequest("테스터", Gender.FEMALE, Age.OVER_FORTY, null, null, null));
+    }
+
+    @Test
     @DisplayName("프로필 저장 시 MBTI가 불완전하면 공통 메시지로 400 응답을 반환한다")
     void saveProfile_InvalidMbti_ReturnsBadRequestWithMemberErrorMessage() throws Exception {
         MemberProfileRequest request = new MemberProfileRequest(

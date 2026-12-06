@@ -18,5 +18,8 @@ public enum PointType {
     ATTENDANCE_MONTH,
     DAILY_STREAK_3,
     DAILY_STREAK_7,
-    DAILY_STREAK_30
+    DAILY_STREAK_30,
+    WEEKLY_RANK_1,
+    WEEKLY_RANK_2,
+    WEEKLY_RANK_3
 }

@@ -24,7 +24,9 @@ public enum VoteErrorMessage {
     PIN_CONFLICT("다른 요청이 먼저 고정을 처리했습니다. 다시 시도해주세요."),
     DELETE_PERMISSION_DENIED("삭제 권한이 없습니다."),
     PERMISSION_DENIED("권한이 없습니다."),
-    POST_NOT_FOUND("게시물이 존재하지 않습니다.");
+    POST_NOT_FOUND("게시물이 존재하지 않습니다."),
+    ANONYMOUS_VOTE_RATE_LIMITED("잠시 후 다시 시도해 주세요."),
+    ANONYMOUS_ID_INVALID("익명 식별자가 올바르지 않습니다.");
 
     private final String message;
 

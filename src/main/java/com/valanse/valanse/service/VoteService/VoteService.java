@@ -28,7 +28,8 @@ public interface VoteService {
     // voteOptionId: 사용자가 선택한 투표 옵션의 ID
     VoteCancleResponseDto processVote(Long userId, Long voteId, Long voteOptionId);
 
-    VoteDetailResponse getVoteDetailById(Long voteId);
+    // anonId: X-Anon-Id 헤더 원문(없거나 형식이 잘못되면 무시). 비로그인일 때만 익명 투표 여부에 쓴다.
+    VoteDetailResponse getVoteDetailById(Long voteId, String anonId);
     PagedVoteResponse getMyCreatedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);
     Long createVote(Long userId, VoteCreateRequest request);
     Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
