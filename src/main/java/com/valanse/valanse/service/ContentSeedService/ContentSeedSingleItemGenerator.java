@@ -62,22 +62,33 @@ public class ContentSeedSingleItemGenerator implements ContentSeedSingleItemRunn
         GeneratedPost post = onlyPost(execution, contentGenerator.generateSinglePost(
                 BotPersonaContext.of(bot), recentPosts, keywords, execution.isControversialPost()));
 
-        // 기계적 검사(제목 중복 + A/B 순서 무시 선택지 조합 중복)를 먼저 통과시킨다 - 어차피 버릴 글에
-        // 의미상 중복 AI 호출 비용을 쓰지 않기 위해, 비용 없는 검사가 먼저다(D11).
+        rejectIfDuplicate(execution, post, recentTitles, recentPosts);
+
+        // 생성 시작 시점에 가져온 recentPosts는 그 사이 다른 실행 건이 막 저장한 글을 못 본다(TOCTOU).
+        // 저장 직전에 똑같은 검사를 신선한 목록으로 한 번 더 돌려 그 틈을 좁힌다(#386).
+        List<RecentPost> freshRecentPosts = candidateQueryService.findRecentActivePosts();
+        List<String> freshRecentTitles = freshRecentPosts.stream().map(RecentPost::title).toList();
+        rejectIfDuplicate(execution, post, freshRecentTitles, freshRecentPosts);
+
+        persistenceService.completeBotPost(claim, post);
+        markUsedKeywordsQuietly(keywords, post.sourceKeyword());
+    }
+
+    // 기계적 검사(제목 중복 + A/B 순서 무시 선택지 조합 중복)를 먼저 통과시킨다 - 어차피 버릴 글에
+    // 의미상 중복 AI 호출 비용을 쓰지 않기 위해, 비용 없는 검사가 먼저다(D11).
+    // 두 거절 모두 같은 예외로 올려보내 디스패처의 기존 재시도 예산을 공유한다 - 중복 전용
+    // 재생성 루프를 따로 두면 한 실행 건이 예산 밖에서 생성 비용을 무한히 쓸 수 있다(D9).
+    private void rejectIfDuplicate(
+            ContentSeedExecution execution, GeneratedPost post, List<String> recentTitles, List<RecentPost> recentPosts) {
         QualityCheckResult check = qualityGate.validatePost(post, recentTitles, recentPosts);
         if (!check.passed()) {
             throw new ContentSeedQualityRejectedException(execution.getId(), check.reasons());
         }
 
-        // 두 거절 모두 같은 예외로 올려보내 디스패처의 기존 재시도 예산을 공유한다 - 중복 전용
-        // 재생성 루프를 따로 두면 한 실행 건이 예산 밖에서 생성 비용을 무한히 쓸 수 있다(D9).
         if (semanticDuplicateGuard.isSemanticDuplicate(post, recentPosts)) {
             throw new ContentSeedQualityRejectedException(
                     execution.getId(), List.of("최근 활성 게시글과 의미상 중복"));
         }
-
-        persistenceService.completeBotPost(claim, post);
-        markUsedKeywordsQuietly(keywords, post.sourceKeyword());
     }
 
     private void runComment(ContentSeedExecution execution, ContentSeedExecutionClaim claim, Member bot) {

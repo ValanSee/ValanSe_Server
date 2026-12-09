@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -261,6 +262,27 @@ class ContentSeedSingleItemGeneratorTest {
                 .isInstanceOf(ContentSeedQualityRejectedException.class);
 
         verify(contentGenerator, never()).checkSemanticDuplicate(any(), any());
+    }
+
+    @Test
+    @DisplayName("저장 직전 재검사에서 그 사이 다른 실행 건이 저장한 중복이 발견되면 저장하지 않는다 (#386)")
+    void runPost_RejectsDuplicateFoundOnlyAtFinalRecheck() {
+        // 생성 시작 시점의 스냅샷에는 중복이 없지만, 저장 직전 다시 조회하면 그 사이 다른 실행 건이
+        // 막 저장한 동일 제목 글이 보인다 - 동시성 경쟁(TOCTOU) 상황을 흉내낸다.
+        RecentPost staleSnapshotOnly = new RecentPost("아무 글", GeneratableVoteCategory.ETC);
+        RecentPost freshDuplicate = new RecentPost("점심 고민", GeneratableVoteCategory.FOOD, "짜장면", "짬뽕");
+        when(candidateQueryService.findRecentActivePosts())
+                .thenReturn(List.of(staleSnapshotOnly))
+                .thenReturn(List.of(freshDuplicate));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(validPost("점심 고민")));
+
+        ContentSeedExecution execution = postExecution(false, false);
+        assertThatThrownBy(() -> generator.run(execution, CLAIM))
+                .isInstanceOf(ContentSeedQualityRejectedException.class);
+
+        verify(persistenceService, never()).completeBotPost(any(), any());
+        verify(candidateQueryService, times(2)).findRecentActivePosts();
     }
 
     @Test
