@@ -25,6 +25,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 
 @Component
 @RequiredArgsConstructor
@@ -34,8 +35,10 @@ import java.util.Optional;
 public class DailyVoteSelector {
 
     private static final int RECENT_DAYS = 14;
-    // 후보를 1개만 보면 테스트 제목·최근 유사 주제를 걸러낼 다음 후보가 없으므로, 넉넉히 상위 N개를 받아 걸러낸다(#386).
-    private static final Pageable CANDIDATE_POOL = PageRequest.of(0, 10);
+    // 한 페이지가 전부 제외되면 다음 페이지로 넘어가 끝까지 탐색한다(#386) - 상위 N개만 보고 멈추면
+    // 적격 후보가 더 뒤에 있어도 선정하지 못한다. 같은 패키지의 통합 테스트가 페이지 경계를 직접
+    // 검증하도록 package-private로 둔다.
+    static final int CANDIDATE_PAGE_SIZE = 20;
 
     private final VoteRepository voteRepository;
     private final DailyVoteRepository dailyVoteRepository;
@@ -45,14 +48,15 @@ public class DailyVoteSelector {
 
     /**
      * 최근 14일(KST 기준) 안에 생성된 후보를 최신순으로 우선 고르고, 없으면 반응성 점수 순으로 고릅니다.
-     * 두 탐색 모두에서 제목에 TEST/테스트가 포함되거나 최근 선정된 글과 주제가 비슷한 후보는 건너뜁니다(#386).
+     * 두 탐색 모두에서 제목에 TEST/테스트가 포함되거나 최근 선정된 글과 주제가 비슷한 후보는 건너뛰며,
+     * 한 페이지가 모두 제외돼도 다음 페이지를 계속 찾아 적격 후보가 있는 한 끝까지 탐색합니다(#386).
      */
     public Optional<Vote> pickCandidate() {
         LocalDateTime boundaryUtc = toUtc(LocalDate.now(clock).minusDays(RECENT_DAYS).atStartOfDay());
         List<Vote> recentlySelected = recentlySelectedVotes();
 
-        return firstEligible(voteRepository.findDailyCandidatesRecent(boundaryUtc, CANDIDATE_POOL), recentlySelected)
-                .or(() -> firstEligible(voteRepository.findDailyCandidatesByReactivity(CANDIDATE_POOL), recentlySelected));
+        return firstEligible(pageable -> voteRepository.findDailyCandidatesRecent(boundaryUtc, pageable), recentlySelected)
+                .or(() -> firstEligible(voteRepository::findDailyCandidatesByReactivity, recentlySelected));
     }
 
     private List<Vote> recentlySelectedVotes() {
@@ -60,11 +64,23 @@ public class DailyVoteSelector {
         return dailyVoteRepository.findSelectedVotesSince(sinceDate);
     }
 
-    private Optional<Vote> firstEligible(List<Vote> candidates, List<Vote> recentlySelected) {
-        return candidates.stream()
-                .filter(candidate -> !isTestTitle(candidate.getTitle()))
-                .filter(candidate -> !isSimilarToRecentlySelected(candidate, recentlySelected))
-                .findFirst();
+    // 페이지가 가득 찬 채로 끝나면(= 더 있을 수 있음) 다음 페이지를 계속 조회하고, 페이지가
+    // 요청 크기보다 적게 돌아오면(= 마지막 페이지) 거기서 탐색을 끝낸다(#386).
+    private Optional<Vote> firstEligible(Function<Pageable, List<Vote>> candidateFetcher, List<Vote> recentlySelected) {
+        int pageNumber = 0;
+        List<Vote> page;
+        do {
+            page = candidateFetcher.apply(PageRequest.of(pageNumber, CANDIDATE_PAGE_SIZE));
+            Optional<Vote> eligible = page.stream()
+                    .filter(candidate -> !isTestTitle(candidate.getTitle()))
+                    .filter(candidate -> !isSimilarToRecentlySelected(candidate, recentlySelected))
+                    .findFirst();
+            if (eligible.isPresent()) {
+                return eligible;
+            }
+            pageNumber++;
+        } while (page.size() == CANDIDATE_PAGE_SIZE);
+        return Optional.empty();
     }
 
     // 대소문자·공백 차이를 정규화해 TEST/테스트가 포함된 제목을 후보에서 제외한다(#386).

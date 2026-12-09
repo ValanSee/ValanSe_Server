@@ -36,7 +36,6 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -76,6 +75,7 @@ class ContentSeedSingleItemGeneratorTest {
     void setUp() {
         when(memberRepository.findByIdAndDeletedAtIsNull(BOT_ID)).thenReturn(Optional.of(bot()));
         when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of());
+        when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of());
         when(keywordSelector.selectForPrompt()).thenReturn(List.of());
 
         properties = new ContentSeedProperties();
@@ -267,13 +267,13 @@ class ContentSeedSingleItemGeneratorTest {
     @Test
     @DisplayName("저장 직전 재검사에서 그 사이 다른 실행 건이 저장한 중복이 발견되면 저장하지 않는다 (#386)")
     void runPost_RejectsDuplicateFoundOnlyAtFinalRecheck() {
-        // 생성 시작 시점의 스냅샷에는 중복이 없지만, 저장 직전 다시 조회하면 그 사이 다른 실행 건이
-        // 막 저장한 동일 제목 글이 보인다 - 동시성 경쟁(TOCTOU) 상황을 흉내낸다.
-        RecentPost staleSnapshotOnly = new RecentPost("아무 글", GeneratableVoteCategory.ETC);
-        RecentPost freshDuplicate = new RecentPost("점심 고민", GeneratableVoteCategory.FOOD, "짜장면", "짬뽕");
+        // 생성 시작 시점의 스냅샷(findRecentActivePosts)에는 중복이 없지만, 저장 직전 "오늘 생성된
+        // 글 전체"(findPostsCreatedToday)를 다시 조회하면 그 사이 다른 실행 건이 막 저장한 동일
+        // 제목 글이 보인다 - 동시성 경쟁(TOCTOU) 상황을 흉내낸다.
         when(candidateQueryService.findRecentActivePosts())
-                .thenReturn(List.of(staleSnapshotOnly))
-                .thenReturn(List.of(freshDuplicate));
+                .thenReturn(List.of(new RecentPost("아무 글", GeneratableVoteCategory.ETC)));
+        when(candidateQueryService.findPostsCreatedToday())
+                .thenReturn(List.of(new RecentPost("점심 고민", GeneratableVoteCategory.FOOD, "짜장면", "짬뽕")));
         when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
                 .thenReturn(postBatch(validPost("점심 고민")));
 
@@ -282,7 +282,30 @@ class ContentSeedSingleItemGeneratorTest {
                 .isInstanceOf(ContentSeedQualityRejectedException.class);
 
         verify(persistenceService, never()).completeBotPost(any(), any());
-        verify(candidateQueryService, times(2)).findRecentActivePosts();
+    }
+
+    @Test
+    @DisplayName("저장 직전 재검사는 표현만 다른 동일 주제(의미상 중복)도 AI 체크로 잡아낸다 (#386)")
+    void runPost_RejectsSemanticDuplicateFoundOnlyAtFinalRecheck() {
+        // 제보 사례(#386)를 흉내낸다: 생성 시작 시점에는 아무 충돌이 없었지만, 그 사이 다른 실행
+        // 건이 표현만 다른 같은 주제("연애할 때 연락 빈도" vs "커플 연락 빈도")의 글을 막 저장했다.
+        // 제목·선택지가 정확히 같지 않아 기계적 검사로는 못 잡고, 의미상 중복 AI 체크만 잡아낼 수 있다.
+        RecentPost justSavedByAnotherExecution =
+                new RecentPost("커플 연락 빈도 어느 정도가 적당할까", GeneratableVoteCategory.LOVE, "매일 연락", "필요할 때만 연락");
+        when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of());
+        when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of(justSavedByAnotherExecution));
+        when(contentGenerator.generateSinglePost(any(), any(), any(), anyBoolean()))
+                .thenReturn(postBatch(new GeneratedPost(
+                        "연애할 때 연락 빈도 어느 정도", "연락은 얼마나 자주 하세요?", "매일 연락하기", "필요할 때만 연락하기",
+                        GeneratableVoteCategory.LOVE, "")));
+        when(contentGenerator.checkSemanticDuplicate(any(), eq(List.of(justSavedByAnotherExecution))))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 질문"), 1, 1));
+
+        ContentSeedExecution execution = postExecution(false, false);
+        assertThatThrownBy(() -> generator.run(execution, CLAIM))
+                .isInstanceOf(ContentSeedQualityRejectedException.class);
+
+        verify(persistenceService, never()).completeBotPost(any(), any());
     }
 
     @Test

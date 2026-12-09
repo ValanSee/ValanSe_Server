@@ -64,11 +64,13 @@ public class ContentSeedSingleItemGenerator implements ContentSeedSingleItemRunn
 
         rejectIfDuplicate(execution, post, recentTitles, recentPosts);
 
-        // 생성 시작 시점에 가져온 recentPosts는 그 사이 다른 실행 건이 막 저장한 글을 못 본다(TOCTOU).
-        // 저장 직전에 똑같은 검사를 신선한 목록으로 한 번 더 돌려 그 틈을 좁힌다(#386).
-        List<RecentPost> freshRecentPosts = candidateQueryService.findRecentActivePosts();
-        List<String> freshRecentTitles = freshRecentPosts.stream().map(RecentPost::title).toList();
-        rejectIfDuplicate(execution, post, freshRecentTitles, freshRecentPosts);
+        // 생성 시작 시점에 가져온 recentPosts 스냅샷은 그 사이 다른 실행 건이 막 저장한 글을 못 본다.
+        // 저장 직전, "오늘 생성된 글 전체"(recentTitleLimit 상한 없음)를 다시 조회해 같은 검사를
+        // 한 번 더 돌려 그 틈을 좁힌다(#386). findRecentActivePosts의 상위 30건 제한에 걸려 그 사이
+        // 저장된 오늘자 글이 비교 대상에서 빠지는 일이 없도록, 재검사는 전용 조회를 쓴다.
+        List<RecentPost> freshTodaysPosts = candidateQueryService.findPostsCreatedToday();
+        List<String> freshTodaysTitles = freshTodaysPosts.stream().map(RecentPost::title).toList();
+        rejectIfDuplicate(execution, post, freshTodaysTitles, freshTodaysPosts);
 
         persistenceService.completeBotPost(claim, post);
         markUsedKeywordsQuietly(keywords, post.sourceKeyword());

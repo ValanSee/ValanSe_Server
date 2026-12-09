@@ -254,6 +254,21 @@ class DailyVoteSelectorIntegrationTest {
     }
 
     @Test
+    @DisplayName("한 페이지가 모두 제외돼도 다음 페이지에서 적격 후보를 계속 찾는다")
+    void 한_페이지가_모두_제외돼도_다음_페이지를_계속_찾는다() {
+        // 페이지 크기(CANDIDATE_PAGE_SIZE)만큼 TEST 제목 후보로 1페이지를 가득 채운다 - 전부
+        // 제외되므로 2페이지로 넘어가야만 아래 적격 후보를 찾을 수 있다(#386).
+        for (int i = 0; i < DailyVoteSelector.CANDIDATE_PAGE_SIZE; i++) {
+            Vote testTitled = saveVote("테스트 글 " + i, false, 0, 2);
+            setCreatedAtUtc(testTitled, "2026-11-25 00:00:" + String.format("%02d", i));
+        }
+        Vote eligibleOnNextPage = saveVote("이번엔 통과할 글", false, 0, 2);
+        setCreatedAtUtc(eligibleOnNextPage, "2026-11-20 00:00:00");
+
+        assertThat(selector.pickCandidate()).map(Vote::getId).contains(eligibleOnNextPage.getId());
+    }
+
+    @Test
     @DisplayName("적격 후보가 모두 제외되면 선정하지 않는다")
     void 적격_후보가_모두_제외되면_선정하지_않는다() {
         Vote onlyTestTitled = saveVote("회원 테스트 글", false, 0, 2);

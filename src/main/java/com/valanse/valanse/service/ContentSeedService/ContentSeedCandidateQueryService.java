@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -79,6 +80,30 @@ public class ContentSeedCandidateQueryService {
                     v.getTitle(), category, options.get(VoteLabel.A), options.get(VoteLabel.B))));
         }
         return recentPosts;
+    }
+
+    // 저장 직전 최종 중복 재검사용(#386): recentTitleLimit(기본 30)으로 자르지 않고 "오늘 생성된 글
+    // 전체"를 비교 대상으로 삼는다 - 하루 치 생성량은 적어서 제한이 필요 없고, 생성 시작 시점의
+    // 스냅샷(findRecentActivePosts)이 놓쳤을 수 있는, 그 사이 다른 실행 건이 막 저장한 오늘자 글도
+    // 반드시 비교 대상에 포함시켜야 한다.
+    public List<RecentPost> findPostsCreatedToday() {
+        LocalDateTime startOfToday = LocalDate.now(clock).atStartOfDay();
+        List<Vote> todaysVotes = queryFactory
+                .selectFrom(vote)
+                .where(vote.createdAt.goe(startOfToday))
+                .orderBy(vote.createdAt.desc(), vote.id.desc())
+                .fetch();
+
+        Map<Long, Map<VoteLabel, String>> optionsByVoteId =
+                loadOptionContents(todaysVotes.stream().map(Vote::getId).toList());
+
+        List<RecentPost> posts = new ArrayList<>();
+        for (Vote v : todaysVotes) {
+            Map<VoteLabel, String> options = optionsByVoteId.getOrDefault(v.getId(), Map.of());
+            toGeneratableCategory(v).ifPresent(category -> posts.add(new RecentPost(
+                    v.getTitle(), category, options.get(VoteLabel.A), options.get(VoteLabel.B))));
+        }
+        return posts;
     }
 
     // 최근 활성 게시글들의 A/B 선택지 내용을 한 번에 읽는다. 게시글마다 지연 로딩으로 꺼내면
