@@ -65,9 +65,15 @@ class ContentSeedOrchestratorTest {
         keywordProperties = new SearchKeywordProperties();
         // runCommentsOnly 경로는 선택기를 호출하지 않으므로 lenient로 둔다.
         lenient().when(keywordSelector.selectForPrompt()).thenReturn(List.of());
+        // runCommentsOnly 경로는 게시글 생성 단계를 타지 않으므로(findPostsCreatedToday를 호출하지
+        // 않음) lenient로 둔다 - #386 교차저장 재검사의 기본값.
+        lenient().when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of());
         orchestrator = new ContentSeedOrchestrator(
                 botAccountSelector, contentGenerator, new ContentQualityGate(),
-                candidateQueryService, persistenceService, properties, keywordSelector, keywordProperties);
+                candidateQueryService, persistenceService, properties, keywordSelector, keywordProperties,
+                // 의미상 중복 가드도 실제 구현을 조립한다 - 플래그·fail-open 분기가 그 쪽에 있으므로
+                // 목으로 바꾸면 배선이 아니라 목 자신을 검증하는 테스트가 된다.
+                new SemanticDuplicateGuard(contentGenerator, properties));
     }
 
     @Test
@@ -136,6 +142,72 @@ class ContentSeedOrchestratorTest {
         assertThat(outcome.savedCount()).isEqualTo(1);
         assertThat(outcome.failures()).hasSize(1);
         assertThat(outcome.failures().get(0).reason()).contains("DB 오류");
+    }
+
+    @Test
+    void 이번_실행에서_다른_봇이_먼저_저장한_글과_의미상_중복이면_거절한다() {
+        // 제보 사례(#386)를 흉내낸다: 두 봇이 생성 단계에서는 서로의 결과를 보지 못한 채
+        // 표현만 다른 같은 주제("연애할 때 연락 빈도" vs "커플 연락 빈도")의 글을 각자
+        // 만들어낸다. 교차저장 순서상 bot1이 먼저 저장되므로, bot2의 글은 그 직후
+        // "이번 실행에서 이미 저장된 글"과의 재검사에서 걸려야 한다.
+        properties.setPostsPerBot(1);
+        Member bot1 = bot(1L, "한입만판사");
+        Member bot2 = bot(2L, "연애배심원");
+        when(botAccountSelector.selectActiveBots()).thenReturn(List.of(bot1, bot2));
+        when(candidateQueryService.findInteractionCandidates(any(), any())).thenReturn(List.of());
+
+        GeneratedPost bot1Post = new GeneratedPost(
+                "연애할 때 연락 빈도 어느 정도", "본문", "매일 연락", "필요할 때만 연락", GeneratableVoteCategory.LOVE, null);
+        GeneratedPost bot2Post = new GeneratedPost(
+                "커플 연락 빈도 어느 정도가 적당할까", "본문", "매일 여러 번 연락", "필요할 때만 연락", GeneratableVoteCategory.LOVE, null);
+        when(contentGenerator.generatePosts(any(), anyInt(), any()))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(bot1Post)), 1, 1))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(bot2Post)), 1, 1));
+        when(persistenceService.saveBotPost(eq(1L), eq(bot1Post))).thenReturn(100L);
+        when(contentGenerator.checkSemanticDuplicate(eq(bot2Post), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 질문"), 1, 1));
+
+        ContentSeedRunResult result = orchestrator.run();
+
+        ContentSeedBatchOutcome bot1Outcome = result.postOutcomes().get(0);
+        assertThat(bot1Outcome.savedCount()).isEqualTo(1);
+
+        ContentSeedBatchOutcome bot2Outcome = result.postOutcomes().get(1);
+        assertThat(bot2Outcome.savedCount()).isZero();
+        assertThat(bot2Outcome.failures()).isNotEmpty();
+        assertThat(bot2Outcome.failures()).anyMatch(f -> f.reason().contains("중복"));
+        verify(persistenceService, never()).saveBotPost(eq(2L), eq(bot2Post));
+    }
+
+    @Test
+    void 오늘_별도_실행이_이미_저장한_글과_의미상_중복이면_거절한다() {
+        // 위 테스트는 "같은 실행 내 다른 봇"만 확인한다. 이 테스트는 그와 구분되는 경로를
+        // 검증한다: 자동 디스패처나 다른 관리자 실행처럼 이번 실행과 무관한 "별도 실행"이
+        // 오늘 이미 저장한 글(findPostsCreatedToday로만 보이고, acceptedThisRun에는 없는
+        // 글)과 중복이어도 거절돼야 한다(#386).
+        properties.setPostsPerBot(1);
+        Member bot = bot(1L, "한입만판사");
+        when(botAccountSelector.selectActiveBots()).thenReturn(List.of(bot));
+        when(candidateQueryService.findInteractionCandidates(any(), any())).thenReturn(List.of());
+
+        RecentPost savedBySeparateExecution = new RecentPost(
+                "연애할 때 연락 빈도 어느 정도", GeneratableVoteCategory.LOVE, "매일 연락", "필요할 때만 연락");
+        when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of(savedBySeparateExecution));
+
+        GeneratedPost draft = new GeneratedPost(
+                "커플 연락 빈도 어느 정도가 적당할까", "본문", "매일 여러 번 연락", "필요할 때만 연락", GeneratableVoteCategory.LOVE, null);
+        when(contentGenerator.generatePosts(any(), anyInt(), any()))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(draft)), 1, 1));
+        when(contentGenerator.checkSemanticDuplicate(eq(draft), eq(List.of(savedBySeparateExecution))))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 질문"), 1, 1));
+
+        ContentSeedRunResult result = orchestrator.run();
+
+        ContentSeedBatchOutcome outcome = result.postOutcomes().get(0);
+        assertThat(outcome.savedCount()).isZero();
+        assertThat(outcome.failures()).isNotEmpty();
+        assertThat(outcome.failures()).anyMatch(f -> f.reason().contains("중복"));
+        verify(persistenceService, never()).saveBotPost(eq(1L), eq(draft));
     }
 
     @Test
@@ -372,10 +444,18 @@ class ContentSeedOrchestratorTest {
         when(candidateQueryService.findRecentActivePosts()).thenReturn(List.of());
         when(candidateQueryService.findInteractionCandidates(any(), any())).thenReturn(List.of());
 
-        GeneratedPost itemA = new GeneratedPost("제목A", "본문", "A", "B", GeneratableVoteCategory.FOOD, null);
-        GeneratedPost itemB = new GeneratedPost("제목B", "본문", "A", "B", GeneratableVoteCategory.FOOD, null);
+        // 세 봇이 서로 다른 제목의 글을 만든다 - 교차 저장 순서(인터리빙)만 검증하는 테스트이므로,
+        // 봇마다 겹치지 않는 제목을 줘서 #386의 "이번 실행 내 중복" 재검사에 걸리지 않게 한다.
         when(contentGenerator.generatePosts(any(), eq(2), any()))
-                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(itemA, itemB)), 1, 1));
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(
+                        new GeneratedPost("제목A1", "본문", "A", "B", GeneratableVoteCategory.FOOD, null),
+                        new GeneratedPost("제목B1", "본문", "A", "B", GeneratableVoteCategory.FOOD, null))), 1, 1))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(
+                        new GeneratedPost("제목A2", "본문", "A", "B", GeneratableVoteCategory.FOOD, null),
+                        new GeneratedPost("제목B2", "본문", "A", "B", GeneratableVoteCategory.FOOD, null))), 1, 1))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(
+                        new GeneratedPost("제목A3", "본문", "A", "B", GeneratableVoteCategory.FOOD, null),
+                        new GeneratedPost("제목B3", "본문", "A", "B", GeneratableVoteCategory.FOOD, null))), 1, 1));
         when(persistenceService.saveBotPost(any(), any())).thenReturn(1L, 2L, 3L, 4L, 5L, 6L);
 
         orchestrator.run();

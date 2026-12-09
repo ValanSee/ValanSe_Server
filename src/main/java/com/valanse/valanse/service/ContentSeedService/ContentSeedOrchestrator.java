@@ -32,6 +32,11 @@ import java.util.stream.Collectors;
 // 이번 주 봇들의 게시글이 먼저 전부 저장되어 있어야 하기 때문이다.
 // 목표 수량에 못 미치면(품질 거절·저장 실패 등) 부족분만 최대 1회 재요청한다.
 //
+// #386: 게시글 생성 단계는 봇마다 그 시점의 DB만 보고 다른 봇이 이번 실행에서 막 만든
+// 글(아직 저장 전)을 보지 못해, 서로 비슷한 주제를 같은 날 중복 저장할 수 있었다.
+// 교차저장(persistPostDraftsInterleaved) 직전에 "이번 실행에서 이미 저장 확정된 글"
+// 목록과 기계적+의미상 중복인지 재확인해, 저장 순서상 뒤에 선 쪽을 거절한다.
+//
 // M3(REQ-006, plan.md Milestone M3): 생성(+품질검증)과 저장(persist)을 두 단계로
 // 나눈다 - 생성 단계는 기존처럼 봇별로 순차 처리하지만(재요청/실패 격리 로직은
 // 그대로), 실제 저장(saveBotPost/saveBotInteraction) 호출만 봇 간에 탐욕(greedy)
@@ -56,6 +61,7 @@ public class ContentSeedOrchestrator {
     private final ContentSeedProperties properties;
     private final SearchKeywordSelector keywordSelector;
     private final SearchKeywordProperties keywordProperties;
+    private final SemanticDuplicateGuard semanticDuplicateGuard;
 
     public ContentSeedRunResult run() {
         List<Member> bots = botAccountSelector.selectActiveBots();
@@ -108,6 +114,12 @@ public class ContentSeedOrchestrator {
         Map<Long, List<RecentPost>> recentPostsByBot = new HashMap<>();
         Map<Long, List<String>> recentTitlesByBot = new HashMap<>();
 
+        // 생성 단계에서는 봇마다 자기 턴 시점의 DB만 보고 다른 봇이 이번 실행에서 막 만든
+        // 글(아직 저장 전)을 보지 못한다 - 그래서 교차저장 시점에 "이번 실행에서 이미 저장
+        // 확정된 글" 목록을 따로 쌓아 재검사한다(#386). 1차 시도와 재시도 모두 같은
+        // 목록을 공유해, 재시도 단계도 1차에서 이미 저장된 글과 비교된다.
+        List<RecentPost> acceptedThisRun = new ArrayList<>();
+
         // 1차 시도에서 "batch" 예외(연결 실패 등)가 난 봇은 재시도를 하지 않는다 -
         // 기존 generatePostsForBot()이 1차+재시도 전체를 하나의 try로 묶어, 1차에서
         // 예외가 나면 재시도 없이 그 봇의 처리를 즉시 중단하던 동작과 동일하게 맞춘다.
@@ -138,7 +150,7 @@ public class ContentSeedOrchestrator {
             }
             firstAttempt.add(drafts);
         }
-        persistPostDraftsInterleaved(firstAttempt, savedCountByBot, savedPostIds, failuresByBot);
+        persistPostDraftsInterleaved(firstAttempt, savedCountByBot, savedPostIds, failuresByBot, acceptedThisRun);
 
         List<List<PostDraft>> retry = new ArrayList<>();
         for (Member bot : bots) {
@@ -156,7 +168,7 @@ public class ContentSeedOrchestrator {
             }
             retry.add(drafts);
         }
-        persistPostDraftsInterleaved(retry, savedCountByBot, savedPostIds, failuresByBot);
+        persistPostDraftsInterleaved(retry, savedCountByBot, savedPostIds, failuresByBot, acceptedThisRun);
 
         List<ContentSeedBatchOutcome> outcomes = bots.stream()
                 .map(bot -> new ContentSeedBatchOutcome(
@@ -244,10 +256,24 @@ public class ContentSeedOrchestrator {
         }
     }
 
+    // acceptedThisRun(이번 실행에서 이미 저장 확정된 글)만으로는 "같은 실행 내" 중복만 잡는다 -
+    // 1분 1건씩 돌아가는 자동 디스패처나 다른 관리자 수동 실행처럼 "별도 실행"이 오늘 이미
+    // 저장한 글은 보지 못한다(#386). 그래서 교차저장 단계(1차·재시도 각각)를 시작할 때마다
+    // "오늘 생성된 글 전체"를 새로 조회해 더한다 - 완전한 보장은 아니다(조회 후에도 다른
+    // 실행이 끼어들 수 있다는 잔여 위험은 여전함), 그 틈을 좁히는 수준이다.
     private void persistPostDraftsInterleaved(
             List<List<PostDraft>> perBotDrafts, Map<Long, Integer> savedCountByBot,
-            List<Long> savedPostIds, Map<Long, List<ContentSeedItemFailure>> failuresByBot) {
+            List<Long> savedPostIds, Map<Long, List<ContentSeedItemFailure>> failuresByBot,
+            List<RecentPost> acceptedThisRun) {
+        List<RecentPost> comparisonSet = new ArrayList<>(candidateQueryService.findPostsCreatedToday());
+        comparisonSet.addAll(acceptedThisRun);
+
         for (PostDraft draft : interleaveRoundRobin(perBotDrafts)) {
+            if (isDuplicateOfThisRun(draft, comparisonSet)) {
+                failuresByBot.get(draft.botId()).add(
+                        new ContentSeedItemFailure(draft.detail(), "이번 실행 또는 오늘 다른 실행이 저장한 글과 중복"));
+                continue;
+            }
             try {
                 savedPostIds.add(persistenceService.saveBotPost(draft.botId(), draft.post()));
                 savedCountByBot.merge(draft.botId(), 1, Integer::sum);
@@ -255,10 +281,41 @@ public class ContentSeedOrchestrator {
                 failuresByBot.get(draft.botId()).add(new ContentSeedItemFailure(draft.detail(), describe(e)));
                 continue;
             }
+            RecentPost accepted = toRecentPost(draft.post());
+            acceptedThisRun.add(accepted);
+            comparisonSet.add(accepted);
             if (!draft.keywordIds().isEmpty()) {
                 draft.keywordIds().forEach(this::markKeywordUsedQuietly);
             }
         }
+    }
+
+    // 생성 단계는 봇마다 그 시점의 DB만 보므로, 다른 봇(또는 다른 실행)이 방금/오늘 저장 확정한
+    // 글과는 교차저장 직전인 여기서만 비교할 수 있다(#386). comparisonSet은 "오늘 생성된 글
+    // 전체(DB) + 이번 실행에서 지금까지 저장한 글"을 합친 집합이다 - 이번 실행분만 모았을 때보다
+    // 커도, 하루 치 생성량은 적어서 recent-30 전체 비교보다 여전히 훨씬 작으므로 의미상 중복
+    // AI 체크를 추가해도 비용 부담이 크지 않다. 기존 "배치 경로는 의미상 중복 체크를 하지
+    // 않는다"는 결정(SemanticDuplicateGuard 상단 문서)은 DB 전체 비교에 대한 것으로, 이렇게
+    // 작게 범위를 좁힌 교차 비교에는 적용되지 않는다.
+    //
+    // 기계적 검사는 제목 중복(2-인자 validatePost)만 쓴다 - A/B 선택지 조합 검사(3-인자)는
+    // 서로 다른 주제의 글이 우연히 같은 범용 선택지 문구("네"/"아니오" 등)를 쓰기만 해도
+    // 오탐할 수 있고, #386이 실제로 겨냥하는 "표현만 다른 동일 주제"는 제목·의미상 중복
+    // 체크로 이미 다 걸러진다.
+    private boolean isDuplicateOfThisRun(PostDraft draft, List<RecentPost> comparisonSet) {
+        if (comparisonSet.isEmpty()) {
+            return false;
+        }
+        List<String> comparisonTitles = comparisonSet.stream().map(RecentPost::title).toList();
+        QualityCheckResult check = qualityGate.validatePost(draft.post(), comparisonTitles);
+        if (!check.passed()) {
+            return true;
+        }
+        return semanticDuplicateGuard.isSemanticDuplicate(draft.post(), comparisonSet);
+    }
+
+    private RecentPost toRecentPost(GeneratedPost post) {
+        return new RecentPost(post.title(), post.category(), post.optionA(), post.optionB());
     }
 
     // 모든 봇의 상호작용(투표+댓글)을 생성한다. run()/runCommentsOnly() 모두 이 메서드를
