@@ -180,6 +180,37 @@ class ContentSeedOrchestratorTest {
     }
 
     @Test
+    void 오늘_별도_실행이_이미_저장한_글과_의미상_중복이면_거절한다() {
+        // 위 테스트는 "같은 실행 내 다른 봇"만 확인한다. 이 테스트는 그와 구분되는 경로를
+        // 검증한다: 자동 디스패처나 다른 관리자 실행처럼 이번 실행과 무관한 "별도 실행"이
+        // 오늘 이미 저장한 글(findPostsCreatedToday로만 보이고, acceptedThisRun에는 없는
+        // 글)과 중복이어도 거절돼야 한다(#386).
+        properties.setPostsPerBot(1);
+        Member bot = bot(1L, "한입만판사");
+        when(botAccountSelector.selectActiveBots()).thenReturn(List.of(bot));
+        when(candidateQueryService.findInteractionCandidates(any(), any())).thenReturn(List.of());
+
+        RecentPost savedBySeparateExecution = new RecentPost(
+                "연애할 때 연락 빈도 어느 정도", GeneratableVoteCategory.LOVE, "매일 연락", "필요할 때만 연락");
+        when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of(savedBySeparateExecution));
+
+        GeneratedPost draft = new GeneratedPost(
+                "커플 연락 빈도 어느 정도가 적당할까", "본문", "매일 여러 번 연락", "필요할 때만 연락", GeneratableVoteCategory.LOVE, null);
+        when(contentGenerator.generatePosts(any(), anyInt(), any()))
+                .thenReturn(new GenerationResult<>(new GeneratedPostBatch(List.of(draft)), 1, 1));
+        when(contentGenerator.checkSemanticDuplicate(eq(draft), eq(List.of(savedBySeparateExecution))))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 질문"), 1, 1));
+
+        ContentSeedRunResult result = orchestrator.run();
+
+        ContentSeedBatchOutcome outcome = result.postOutcomes().get(0);
+        assertThat(outcome.savedCount()).isZero();
+        assertThat(outcome.failures()).isNotEmpty();
+        assertThat(outcome.failures()).anyMatch(f -> f.reason().contains("중복"));
+        verify(persistenceService, never()).saveBotPost(eq(1L), eq(draft));
+    }
+
+    @Test
     void 한_봇의_생성_호출이_실패해도_다른_봇_처리는_계속된다() {
         properties.setPostsPerBot(1); // 재시도는 별도 테스트로 검증하므로 target==saved로 맞춤
         Member failingBot = bot(1L, "한입만판사");
