@@ -256,14 +256,22 @@ public class ContentSeedOrchestrator {
         }
     }
 
+    // acceptedThisRun(이번 실행에서 이미 저장 확정된 글)만으로는 "같은 실행 내" 중복만 잡는다 -
+    // 1분 1건씩 돌아가는 자동 디스패처나 다른 관리자 수동 실행처럼 "별도 실행"이 오늘 이미
+    // 저장한 글은 보지 못한다(#386). 그래서 교차저장 단계(1차·재시도 각각)를 시작할 때마다
+    // "오늘 생성된 글 전체"를 새로 조회해 더한다 - 완전한 보장은 아니다(조회 후에도 다른
+    // 실행이 끼어들 수 있다는 잔여 위험은 여전함), 그 틈을 좁히는 수준이다.
     private void persistPostDraftsInterleaved(
             List<List<PostDraft>> perBotDrafts, Map<Long, Integer> savedCountByBot,
             List<Long> savedPostIds, Map<Long, List<ContentSeedItemFailure>> failuresByBot,
             List<RecentPost> acceptedThisRun) {
+        List<RecentPost> comparisonSet = new ArrayList<>(candidateQueryService.findPostsCreatedToday());
+        comparisonSet.addAll(acceptedThisRun);
+
         for (PostDraft draft : interleaveRoundRobin(perBotDrafts)) {
-            if (isDuplicateOfThisRun(draft, acceptedThisRun)) {
+            if (isDuplicateOfThisRun(draft, comparisonSet)) {
                 failuresByBot.get(draft.botId()).add(
-                        new ContentSeedItemFailure(draft.detail(), "이번 실행에서 다른 봇이 먼저 저장한 글과 중복"));
+                        new ContentSeedItemFailure(draft.detail(), "이번 실행 또는 오늘 다른 실행이 저장한 글과 중복"));
                 continue;
             }
             try {
@@ -273,16 +281,19 @@ public class ContentSeedOrchestrator {
                 failuresByBot.get(draft.botId()).add(new ContentSeedItemFailure(draft.detail(), describe(e)));
                 continue;
             }
-            acceptedThisRun.add(toRecentPost(draft.post()));
+            RecentPost accepted = toRecentPost(draft.post());
+            acceptedThisRun.add(accepted);
+            comparisonSet.add(accepted);
             if (!draft.keywordIds().isEmpty()) {
                 draft.keywordIds().forEach(this::markKeywordUsedQuietly);
             }
         }
     }
 
-    // 생성 단계는 봇마다 그 시점의 DB만 보므로, 이번 실행에서 다른 봇이 방금 저장 확정한 글과는
-    // 교차저장 직전인 여기서만 비교할 수 있다(#386). 비교 대상이 이번 실행분(최대
-    // botsPerRun*postsPerBot건)뿐이라 recent-30 전체 비교보다 훨씬 작으므로, 의미상 중복
+    // 생성 단계는 봇마다 그 시점의 DB만 보므로, 다른 봇(또는 다른 실행)이 방금/오늘 저장 확정한
+    // 글과는 교차저장 직전인 여기서만 비교할 수 있다(#386). comparisonSet은 "오늘 생성된 글
+    // 전체(DB) + 이번 실행에서 지금까지 저장한 글"을 합친 집합이다 - 이번 실행분만 모았을 때보다
+    // 커도, 하루 치 생성량은 적어서 recent-30 전체 비교보다 여전히 훨씬 작으므로 의미상 중복
     // AI 체크를 추가해도 비용 부담이 크지 않다. 기존 "배치 경로는 의미상 중복 체크를 하지
     // 않는다"는 결정(SemanticDuplicateGuard 상단 문서)은 DB 전체 비교에 대한 것으로, 이렇게
     // 작게 범위를 좁힌 교차 비교에는 적용되지 않는다.
@@ -291,16 +302,16 @@ public class ContentSeedOrchestrator {
     // 서로 다른 주제의 글이 우연히 같은 범용 선택지 문구("네"/"아니오" 등)를 쓰기만 해도
     // 오탐할 수 있고, #386이 실제로 겨냥하는 "표현만 다른 동일 주제"는 제목·의미상 중복
     // 체크로 이미 다 걸러진다.
-    private boolean isDuplicateOfThisRun(PostDraft draft, List<RecentPost> acceptedThisRun) {
-        if (acceptedThisRun.isEmpty()) {
+    private boolean isDuplicateOfThisRun(PostDraft draft, List<RecentPost> comparisonSet) {
+        if (comparisonSet.isEmpty()) {
             return false;
         }
-        List<String> acceptedTitles = acceptedThisRun.stream().map(RecentPost::title).toList();
-        QualityCheckResult check = qualityGate.validatePost(draft.post(), acceptedTitles);
+        List<String> comparisonTitles = comparisonSet.stream().map(RecentPost::title).toList();
+        QualityCheckResult check = qualityGate.validatePost(draft.post(), comparisonTitles);
         if (!check.passed()) {
             return true;
         }
-        return semanticDuplicateGuard.isSemanticDuplicate(draft.post(), acceptedThisRun);
+        return semanticDuplicateGuard.isSemanticDuplicate(draft.post(), comparisonSet);
     }
 
     private RecentPost toRecentPost(GeneratedPost post) {

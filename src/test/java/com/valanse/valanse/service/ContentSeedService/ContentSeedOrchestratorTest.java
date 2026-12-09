@@ -65,6 +65,9 @@ class ContentSeedOrchestratorTest {
         keywordProperties = new SearchKeywordProperties();
         // runCommentsOnly 경로는 선택기를 호출하지 않으므로 lenient로 둔다.
         lenient().when(keywordSelector.selectForPrompt()).thenReturn(List.of());
+        // runCommentsOnly 경로는 게시글 생성 단계를 타지 않으므로(findPostsCreatedToday를 호출하지
+        // 않음) lenient로 둔다 - #386 교차저장 재검사의 기본값.
+        lenient().when(candidateQueryService.findPostsCreatedToday()).thenReturn(List.of());
         orchestrator = new ContentSeedOrchestrator(
                 botAccountSelector, contentGenerator, new ContentQualityGate(),
                 candidateQueryService, persistenceService, properties, keywordSelector, keywordProperties,
@@ -172,7 +175,7 @@ class ContentSeedOrchestratorTest {
         ContentSeedBatchOutcome bot2Outcome = result.postOutcomes().get(1);
         assertThat(bot2Outcome.savedCount()).isZero();
         assertThat(bot2Outcome.failures()).isNotEmpty();
-        assertThat(bot2Outcome.failures()).anyMatch(f -> f.reason().contains("다른 봇"));
+        assertThat(bot2Outcome.failures()).anyMatch(f -> f.reason().contains("중복"));
         verify(persistenceService, never()).saveBotPost(eq(2L), eq(bot2Post));
     }
 
