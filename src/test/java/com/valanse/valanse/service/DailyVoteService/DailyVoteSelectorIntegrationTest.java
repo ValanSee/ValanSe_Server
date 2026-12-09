@@ -17,12 +17,16 @@ import com.valanse.valanse.repository.DailyVoteRepository;
 import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.ReportRepository;
 import com.valanse.valanse.repository.VoteRepository;
+import com.valanse.valanse.service.ContentSeedService.ClaudeContentGenerator;
+import com.valanse.valanse.service.ContentSeedService.GenerationResult;
+import com.valanse.valanse.service.ContentSeedService.SemanticDuplicateVerdict;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,6 +41,9 @@ import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.when;
 
 /**
  * 오늘의 밸런스 자동 선정 후보 쿼리와 ensureAutoFor 동작을 H2 로 검증하는 통합 테스트입니다.
@@ -65,6 +72,10 @@ class DailyVoteSelectorIntegrationTest {
     @Autowired private ReportRepository reportRepository;
     @Autowired private EntityManager em;
     @Autowired private JdbcTemplate jdbcTemplate;
+
+    // 실제 Claude API를 부르지 않도록 대체한다 - 스텁하지 않은 호출은 null을 돌려줘 SemanticDuplicateGuard가
+    // fail-open(중복 아님)으로 처리하므로, 기존 테스트들은 이 모킹으로 동작이 바뀌지 않는다(#386).
+    @MockBean private ClaudeContentGenerator contentGenerator;
 
     @Test
     @DisplayName("선택지가 3개면 후보가 아니다")
@@ -199,6 +210,58 @@ class DailyVoteSelectorIntegrationTest {
         assertThat(result.getSource()).isEqualTo(DailyVoteSource.RESERVED);
     }
 
+    @Test
+    @DisplayName("제목에 TEST가 포함되면 후보가 아니다")
+    void 제목에_TEST가_포함되면_후보가_아니다() {
+        Vote testTitled = saveVote("[ TEST ] 슈퍼 유저 댓글 삭제하기", false, 0, 2);
+        Vote clean = saveVote("일반 제목", false, 0, 2);
+        setCreatedAtUtc(testTitled, "2026-11-25 00:00:00");
+        setCreatedAtUtc(clean, "2026-11-20 00:00:00");
+
+        assertThat(selector.pickCandidate()).map(Vote::getId).contains(clean.getId());
+    }
+
+    @Test
+    @DisplayName("제목에 테스트가 포함되면(대소문자·공백 무시) 후보가 아니다")
+    void 제목에_테스트가_포함되면_후보가_아니다() {
+        Vote testTitled = saveVote("투표 삭제 테스트", false, 0, 2);
+        Vote clean = saveVote("일반 제목", false, 0, 2);
+        setCreatedAtUtc(testTitled, "2026-11-25 00:00:00");
+        setCreatedAtUtc(clean, "2026-11-20 00:00:00");
+
+        assertThat(selector.pickCandidate()).map(Vote::getId).contains(clean.getId());
+    }
+
+    @Test
+    @DisplayName("최근 선정된 글과 의미상 유사하면 후보가 아니다")
+    void 최근_선정된_글과_의미상_유사하면_후보가_아니다() {
+        Vote recentlySelected = saveVote("연애할 때 연락 빈도 어느 정도", false, 0, 2);
+        Vote similarNew = saveVote("커플 연락 빈도 어느 정도가 적당할까", false, 0, 2);
+        Vote distinctNew = saveVote("오늘 점심 뭐 먹지", false, 0, 2);
+        setCreatedAtUtc(recentlySelected, "2026-11-20 00:00:00");
+        setCreatedAtUtc(similarNew, "2026-11-25 00:00:00");
+        setCreatedAtUtc(distinctNew, "2026-11-24 00:00:00");
+
+        DailyVote past = DailyVote.builder().voteDate(TODAY.minusDays(2)).build();
+        past.assign(recentlySelected, DailyVoteSource.AUTO);
+        dailyVoteRepository.saveAndFlush(past);
+
+        when(contentGenerator.checkSemanticDuplicate(
+                argThat(post -> post != null && post.title().equals("커플 연락 빈도 어느 정도가 적당할까")), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 주제"), 1, 1));
+
+        assertThat(selector.pickCandidate()).map(Vote::getId).contains(distinctNew.getId());
+    }
+
+    @Test
+    @DisplayName("적격 후보가 모두 제외되면 선정하지 않는다")
+    void 적격_후보가_모두_제외되면_선정하지_않는다() {
+        Vote onlyTestTitled = saveVote("회원 테스트 글", false, 0, 2);
+        setCreatedAtUtc(onlyTestTitled, "2026-11-25 00:00:00");
+
+        assertThat(selector.pickCandidate()).isEmpty();
+    }
+
     private Member saveMember(boolean isBot) {
         String socialId = "selector-" + System.nanoTime();
         return memberRepository.save(Member.builder()
@@ -213,9 +276,13 @@ class DailyVoteSelectorIntegrationTest {
     }
 
     private Vote saveVote(boolean botAuthor, int reactivityScore, int optionCount) {
+        return saveVote("vote", botAuthor, reactivityScore, optionCount);
+    }
+
+    private Vote saveVote(String title, boolean botAuthor, int reactivityScore, int optionCount) {
         Vote vote = Vote.builder()
                 .member(saveMember(botAuthor))
-                .title("vote")
+                .title(title)
                 .content("content")
                 .category(VoteCategory.ALL)
                 .totalVoteCount(0)

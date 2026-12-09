@@ -1,9 +1,12 @@
 package com.valanse.valanse.repository;
 
 import com.valanse.valanse.domain.DailyVote;
+import com.valanse.valanse.domain.Vote;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -26,4 +29,9 @@ public interface DailyVoteRepository extends JpaRepository<DailyVote, LocalDate>
     List<DailyVote> findByVoteDateLessThanAndSettledAtIsNullOrderByVoteDateAsc(LocalDate today);
 
     List<DailyVote> findByVoteIdAndVoteDateGreaterThanEqual(Long voteId, LocalDate from);
+
+    // 최근 며칠간(voteDate 기준) 실제로 선정됐던 게임들을 최신순으로 조회한다.
+    // 자동 선정 시 "최근 선정 글과 주제가 비슷한 후보 제외" 비교 대상 집합을 모으는 용도(#386).
+    @Query("select v from DailyVote dv, Vote v where dv.voteDate >= :sinceDate and dv.voteId = v.id order by dv.voteDate desc")
+    List<Vote> findSelectedVotesSince(@Param("sinceDate") LocalDate sinceDate);
 }
