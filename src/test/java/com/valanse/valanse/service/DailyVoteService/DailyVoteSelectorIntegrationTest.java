@@ -73,8 +73,9 @@ class DailyVoteSelectorIntegrationTest {
     @Autowired private EntityManager em;
     @Autowired private JdbcTemplate jdbcTemplate;
 
-    // 실제 Claude API를 부르지 않도록 대체한다 - 스텁하지 않은 호출은 null을 돌려줘 SemanticDuplicateGuard가
-    // fail-open(중복 아님)으로 처리하므로, 기존 테스트들은 이 모킹으로 동작이 바뀌지 않는다(#386).
+    // 실제 Claude API를 부르지 않도록 대체한다. DailyVoteSelector는 fail-closed라(#386)
+    // 스텁하지 않은 호출은 null -> 예외 -> "유사함(건너뛰기)"으로 처리된다 - 최근 선정 글이
+    // 있는 테스트는 통과시키고 싶은 후보에 대해 명시적으로 "중복 아님" 판정을 스텁해야 한다.
     @MockBean private ClaudeContentGenerator contentGenerator;
 
     @Test
@@ -112,6 +113,10 @@ class DailyVoteSelectorIntegrationTest {
         DailyVote past = DailyVote.builder().voteDate(TODAY.minusDays(3)).build();
         past.assign(used, DailyVoteSource.AUTO);
         dailyVoteRepository.saveAndFlush(past);
+        // used가 최근 14일(recentSelectionGuardDays) 안에 선정된 글로 잡히므로, 그와 비교되는
+        // fresh가 "중복 아님"으로 판정돼야 통과한다 - fail-closed라 스텁 없인 건너뛰어진다(#386).
+        when(contentGenerator.checkSemanticDuplicate(any(), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(false, "다른 주제"), 1, 1));
 
         assertThat(selector.pickCandidate()).map(Vote::getId).contains(fresh.getId());
     }
@@ -246,11 +251,38 @@ class DailyVoteSelectorIntegrationTest {
         past.assign(recentlySelected, DailyVoteSource.AUTO);
         dailyVoteRepository.saveAndFlush(past);
 
+        // fail-closed라(#386) 기본값을 먼저 "중복 아님"으로 깔고, 실제로 유사한 후보만 덮어
+        // "중복"으로 스텁한다 - 그래야 distinctNew가 스텁 없이 건너뛰어지지 않는다.
+        when(contentGenerator.checkSemanticDuplicate(any(), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(false, "다른 주제"), 1, 1));
         when(contentGenerator.checkSemanticDuplicate(
                 argThat(post -> post != null && post.title().equals("커플 연락 빈도 어느 정도가 적당할까")), any()))
                 .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(true, "같은 주제"), 1, 1));
 
         assertThat(selector.pickCandidate()).map(Vote::getId).contains(distinctNew.getId());
+    }
+
+    @Test
+    @DisplayName("의미상 유사도 체크 호출이 실패하면(fail-closed) 이 후보를 건너뛰고 다음 후보를 찾는다")
+    void 의미상_유사도_체크가_실패하면_건너뛰고_다음_후보를_찾는다() {
+        Vote recentlySelected = saveVote("아무 주제 글", false, 0, 2);
+        Vote checkFails = saveVote("체크가 실패하는 글", false, 0, 2);
+        Vote fallback = saveVote("정상적으로 통과할 글", false, 0, 2);
+        setCreatedAtUtc(recentlySelected, "2026-11-20 00:00:00");
+        setCreatedAtUtc(checkFails, "2026-11-25 00:00:00");
+        setCreatedAtUtc(fallback, "2026-11-24 00:00:00");
+
+        DailyVote past = DailyVote.builder().voteDate(TODAY.minusDays(2)).build();
+        past.assign(recentlySelected, DailyVoteSource.AUTO);
+        dailyVoteRepository.saveAndFlush(past);
+
+        when(contentGenerator.checkSemanticDuplicate(any(), any()))
+                .thenReturn(new GenerationResult<>(new SemanticDuplicateVerdict(false, "다른 주제"), 1, 1));
+        when(contentGenerator.checkSemanticDuplicate(
+                argThat(post -> post != null && post.title().equals("체크가 실패하는 글")), any()))
+                .thenThrow(new RuntimeException("Claude 호출 실패"));
+
+        assertThat(selector.pickCandidate()).map(Vote::getId).contains(fallback.getId());
     }
 
     @Test

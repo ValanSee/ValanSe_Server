@@ -8,11 +8,13 @@ import com.valanse.valanse.domain.enums.DailyVoteSource;
 import com.valanse.valanse.domain.enums.VoteLabel;
 import com.valanse.valanse.repository.DailyVoteRepository;
 import com.valanse.valanse.repository.VoteRepository;
+import com.valanse.valanse.service.ContentSeedService.ClaudeContentGenerator;
 import com.valanse.valanse.service.ContentSeedService.GeneratableVoteCategory;
 import com.valanse.valanse.service.ContentSeedService.GeneratedPost;
 import com.valanse.valanse.service.ContentSeedService.RecentPost;
-import com.valanse.valanse.service.ContentSeedService.SemanticDuplicateGuard;
+import com.valanse.valanse.service.ContentSeedService.SemanticDuplicateVerdict;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -27,6 +29,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 /**
@@ -43,7 +46,7 @@ public class DailyVoteSelector {
     private final VoteRepository voteRepository;
     private final DailyVoteRepository dailyVoteRepository;
     private final DailyVoteProperties properties;
-    private final SemanticDuplicateGuard semanticDuplicateGuard;
+    private final ClaudeContentGenerator contentGenerator;
     private final Clock clock;
 
     /**
@@ -89,13 +92,29 @@ public class DailyVoteSelector {
         return normalized.contains("test") || normalized.contains("테스트");
     }
 
-    // 최근 N일간 실제 선정된 글과 "표현만 다른 사실상 동일한 주제"인지, 361번에서 만든 AI 기반
-    // 의미상 중복 검사기를 그대로 재사용해 판정한다. 호출 실패 시 기존과 동일하게 fail-open(통과)된다(#386).
+    // 최근 N일간 실제 선정된 글과 "표현만 다른 사실상 동일한 주제"인지, 361번에서 만든 AI
+    // 호출(ClaudeContentGenerator.checkSemanticDuplicate)로 직접 판정한다.
+    //
+    // [HARD] 콘텐츠 생성 경로(SemanticDuplicateGuard)와 반대로 fail-closed다 - 호출이
+    // 실패하면 "유사할 수 있음"으로 보고 이 후보는 건너뛰고 다음 후보를 찾는다(#386). 선정은
+    // 하루 한 번뿐이라 비용 부담이 거의 없고, 노출되는 오늘의 밸런스에 중복이 뜨는 쪽이 후보를
+    // 한 번 더 건너뛰는 쪽보다 비용이 크다. 그래서 생성 경로의 cost-control용 활성화 플래그
+    // (ContentSeedProperties.semanticDuplicateCheckEnabled)도 공유하지 않는다 - 공유하면 그
+    // 플래그를 생성 비용 때문에 끈 관리자가, 전혀 다른 이유로 선정기까지 "후보를 하나도 못
+    // 찾는" 상태로 만들어버린다.
     private boolean isSimilarToRecentlySelected(Vote candidate, List<Vote> recentlySelected) {
         if (recentlySelected.isEmpty()) {
             return false;
         }
-        return semanticDuplicateGuard.isSemanticDuplicate(toGeneratedPost(candidate), toRecentPosts(recentlySelected));
+        try {
+            SemanticDuplicateVerdict verdict = contentGenerator
+                    .checkSemanticDuplicate(toGeneratedPost(candidate), toRecentPosts(recentlySelected))
+                    .content();
+            return verdict.duplicate();
+        } catch (Exception e) {
+            log.warn("최근 선정 글과의 의미상 유사도 체크에 실패해 이 후보는 건너뜁니다. voteId={}", candidate.getId(), e);
+            return true;
+        }
     }
 
     private GeneratedPost toGeneratedPost(Vote vote) {
