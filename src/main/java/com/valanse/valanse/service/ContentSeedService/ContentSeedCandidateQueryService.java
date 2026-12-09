@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -87,10 +88,16 @@ public class ContentSeedCandidateQueryService {
     // 스냅샷(findRecentActivePosts)이 놓쳤을 수 있는, 그 사이 다른 실행 건이 막 저장한 오늘자 글도
     // 반드시 비교 대상에 포함시켜야 한다.
     public List<RecentPost> findPostsCreatedToday() {
-        LocalDateTime startOfToday = LocalDate.now(clock).atStartOfDay();
+        // vote.createdAt은 UTC로 저장되는데(감사 필드), clock은 Asia/Seoul(KST, UTC+9)이다.
+        // KST 자정을 변환 없이 그대로 비교하면 경계가 9시간 늦게 잡혀, KST 00:00~08:59에
+        // 생성된 글이 "어제"로 밀려나 당일 재검사에서 빠진다 - 반드시 UTC로 변환해야 한다(#386).
+        LocalDateTime startOfTodayUtc = LocalDate.now(clock).atStartOfDay()
+                .atZone(clock.getZone())
+                .withZoneSameInstant(ZoneOffset.UTC)
+                .toLocalDateTime();
         List<Vote> todaysVotes = queryFactory
                 .selectFrom(vote)
-                .where(vote.createdAt.goe(startOfToday))
+                .where(vote.createdAt.goe(startOfTodayUtc))
                 .orderBy(vote.createdAt.desc(), vote.id.desc())
                 .fetch();
 
