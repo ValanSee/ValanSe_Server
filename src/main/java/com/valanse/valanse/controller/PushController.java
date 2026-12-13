@@ -46,7 +46,7 @@ public class PushController {
     @Operation(summary = "푸시 기기 회원 연결 해제", description = "로그아웃 시 호출합니다. 토큰의 member_id 를 비웁니다.")
     @DeleteMapping("/devices/member")
     public ResponseEntity<Void> unlinkMember(@Valid @RequestBody PushTokenRequest request) {
-        deviceService.unlinkMember(request.getToken());
+        deviceService.unlinkMember(SecurityUtils.currentMemberIdOrNull(), request.getToken());
         return ResponseEntity.noContent().build();
     }
 

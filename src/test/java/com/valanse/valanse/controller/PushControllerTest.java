@@ -281,4 +281,38 @@ class PushControllerTest {
                         .content("{\"token\":\"x\"}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("다른 회원이 보낸 해제 요청은 연결을 끊지 못한다")
+    void 다른_회원의_기기는_해제할_수_없다() throws Exception {
+        Member owner = saveMember();
+        Member other = saveMember();
+        register(owner, "tok-owned");
+
+        mockMvc.perform(delete("/push/devices/member").with(user(other.getId().toString()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-owned\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(deviceRepository.findByToken("tok-owned").orElseThrow().getMemberId()).isEqualTo(owner.getId());
+
+        mockMvc.perform(delete("/push/devices/member").with(user(owner.getId().toString()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-owned\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(deviceRepository.findByToken("tok-owned").orElseThrow().getMemberId()).isNull();
+    }
+
+    @Test
+    @DisplayName("비로그인은 회원 소유 기기의 설정을 조회·변경할 수 없다")
+    void 비로그인은_회원_기기_설정에_접근할_수_없다() throws Exception {
+        Member owner = saveMember();
+        saveDevice("tok-member-device", owner.getId(), false, null);
+
+        mockMvc.perform(get("/push/settings").param("token", "tok-member-device"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/push/settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-member-device\",\"daily\":true}"))
+                .andExpect(status().isForbidden());
+        assertThat(deviceRepository.findByToken("tok-member-device").orElseThrow().isDailyEnabled()).isFalse();
+    }
 }

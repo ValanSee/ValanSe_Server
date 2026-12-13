@@ -46,9 +46,14 @@ public class PushDeviceService {
         return device;
     }
 
-    /** 토큰의 회원 연결을 끊습니다. 모르는 토큰이면 아무 일도 하지 않습니다. */
-    public void unlinkMember(String token) {
-        deviceRepository.findByToken(token).ifPresent(PushDevice::unlinkMember);
+    /**
+     * 토큰의 회원 연결을 끊습니다. 로그인한 호출자(callerMemberId)는 자기 소유 기기만 끊을 수 있고, 아니면 아무 일도 하지 않습니다.
+     * 비로그인(만료된 토큰으로 로그아웃)은 토큰 자체를 자격으로 보고 허용합니다. 모르는 토큰도 아무 일도 하지 않습니다.
+     */
+    public void unlinkMember(Long callerMemberId, String token) {
+        deviceRepository.findByToken(token)
+                .filter(device -> callerMemberId == null || callerMemberId.equals(device.getMemberId()))
+                .ifPresent(PushDevice::unlinkMember);
     }
 
     /** 회원 탈퇴 시 그 회원의 모든 기기 연결을 끊습니다. */

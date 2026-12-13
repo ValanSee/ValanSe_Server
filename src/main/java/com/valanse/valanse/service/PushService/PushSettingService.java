@@ -39,7 +39,7 @@ public class PushSettingService {
             MemberPushSetting setting = settingRepository.findById(memberId).orElseGet(() -> defaults(memberId));
             return new PushSettingsResponse(setting.isDailyEnabled(), setting.isCommentEnabled(), setting.isReplyEnabled());
         }
-        return new PushSettingsResponse(findDevice(token).isDailyEnabled(), null, null);
+        return new PushSettingsResponse(findGuestDevice(token).isDailyEnabled(), null, null);
     }
 
     public PushSettingsUpdateResponse update(Long memberId, PushSettingsRequest request) {
@@ -50,7 +50,7 @@ public class PushSettingService {
         if (request.getComment() != null || request.getReply() != null) {
             throw new ApiException("비회원은 댓글·답글 알림을 설정할 수 없습니다.", HttpStatus.BAD_REQUEST);
         }
-        PushDevice device = findDevice(request.getToken());
+        PushDevice device = findGuestDevice(request.getToken());
         boolean dailyChanged = request.getDaily() != null && request.getDaily() != device.isDailyEnabled();
         if (dailyChanged) {
             device.changeDaily(request.getDaily(), now);
@@ -80,6 +80,15 @@ public class PushSettingService {
         }
         return new PushSettingsUpdateResponse(setting.isDailyEnabled(), setting.isCommentEnabled(),
                 setting.isReplyEnabled(), changedAt(dailyChanged, now));
+    }
+
+    /** 비로그인이 쓰는 기기 조회. 회원 소유 기기면 토큰만으로 설정을 건드릴 수 없으므로 403 입니다. */
+    private PushDevice findGuestDevice(String token) {
+        PushDevice device = findDevice(token);
+        if (device.getMemberId() != null) {
+            throw new ApiException("로그인이 필요한 기기입니다.", HttpStatus.FORBIDDEN);
+        }
+        return device;
     }
 
     private PushDevice findDevice(String token) {
