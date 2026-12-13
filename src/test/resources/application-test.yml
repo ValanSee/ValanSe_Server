@@ -72,3 +72,6 @@ purge:
 
 anonymous-vote:
   ip-salt: test-salt
+
+anonymous-create:
+  enabled: true

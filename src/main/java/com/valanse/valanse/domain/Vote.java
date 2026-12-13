@@ -79,6 +79,38 @@ public class Vote extends BaseEntity {
     @Column(name = "content_seed_execution_id")
     private Long contentSeedExecutionId;
 
+    /** 비회원 글의 작성자 표시 닉네임입니다. */
+    public static final String ANONYMOUS_NICKNAME = "익명";
+
+    /** 비회원 작성자의 X-Anon-Id(소문자 UUID). 회원 글이거나 claim 이 끝난 글은 NULL 입니다. 응답으로 내보내지 않습니다. */
+    @Column(name = "anonymous_id", length = 100)
+    private String anonymousId;
+
+    /** 비회원 작성 시점 IP 의 솔트 해시(SHA-256 hex). 남용 방지용이며 응답으로 내보내지 않습니다. */
+    @Column(name = "anonymous_ip_hash", length = 64, columnDefinition = "CHAR(64)")
+    private String anonymousIpHash;
+
+    /** 신고 누적으로 자동 숨김된 시각입니다. NULL 이면 노출 중입니다. */
+    @Column(name = "hidden_at")
+    private LocalDateTime hiddenAt;
+
+    /** 회원이 없고 anonymous_id 가 있는, claim 전 비회원 글인지 여부입니다. */
+    public boolean isAnonymousAuthored() {
+        return member == null && anonymousId != null;
+    }
+
+    /** 숨김 처리합니다. 이미 숨겨져 있으면 최초 숨김 시각을 그대로 둡니다. */
+    public void hide(LocalDateTime at) {
+        if (this.hiddenAt == null) {
+            this.hiddenAt = at;
+        }
+    }
+
+    /** 숨김을 해제합니다. */
+    public void unhide() {
+        this.hiddenAt = null;
+    }
+
     /**
      * 자동 주간 시드의 실행 건 id 를 새깁니다. DB UNIQUE 제약이 같은 실행 건의 중복 저장을 막는 최후 방어선이 되므로,
      * 자동 단건 저장 경로만 호출합니다 — 사용자 작성 글과 관리자 수동 실행 결과는 NULL 로 남습니다.
