@@ -125,7 +125,7 @@ class PushDispatchServiceTest {
         when(sender.send(anyList(), anyString(), anyString(), anyMap()))
                 .thenReturn(new PushSender.SendResult(List.of(), 2, false));
 
-        int sent = service.dispatchDue();
+        int sent = service.dispatchDue().succeeded();
 
         assertThat(sent).isEqualTo(1);
         @SuppressWarnings("unchecked")
@@ -213,7 +213,7 @@ class PushDispatchServiceTest {
         PushDevice guest = guestDevice("tok-guest", false, NOW.minusDays(2));
         PushOutbox guestDaily = row(PushType.DAILY, null, guest.getId(), NOW.minusMinutes(1));
 
-        int sent = service.dispatchDue();
+        int sent = service.dispatchDue().succeeded();
 
         assertThat(sent).isZero();
         verifyNoInteractions(sender);
@@ -265,7 +265,7 @@ class PushDispatchServiceTest {
         device("tok-a", MEMBER);
         PushOutbox row = row(PushType.COMMENT, MEMBER, null, NOW.plusMinutes(1));
 
-        int sent = service.dispatchDue();
+        int sent = service.dispatchDue().succeeded();
 
         assertThat(sent).isZero();
         verifyNoInteractions(sender);
@@ -278,7 +278,7 @@ class PushDispatchServiceTest {
         PushOutbox row = row(PushType.COMMENT, MEMBER, null, NOW.minusMinutes(1));
         properties.setEnabled(false);
 
-        assertThat(service.dispatchDue()).isZero();
+        assertThat(service.dispatchDue().attempted()).isZero();
         verifyNoInteractions(sender);
         assertThat(reload(row).getStatus()).isEqualTo(PushStatus.PENDING);
     }
@@ -288,7 +288,7 @@ class PushDispatchServiceTest {
         device("tok-a", MEMBER);
         PushOutbox row = row(PushType.COMMENT, MEMBER, null, NOW.minusMinutes(1));
 
-        assertThat(newService(Optional.empty()).dispatchDue()).isZero();
+        assertThat(newService(Optional.empty()).dispatchDue().attempted()).isZero();
         assertThat(reload(row).getStatus()).isEqualTo(PushStatus.PENDING);
     }
 
@@ -445,6 +445,22 @@ class PushDispatchServiceTest {
                 .thenReturn(new PushSender.SendResult(List.of(), 1, false));
         newService(Optional.of(sender), outboxRepository, deviceRepository, kst(14, 8, 0, 0)).dispatchDue();
         assertThat(reload(comment).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    @Test
+    void 발송_결과로_시도한_행과_성공한_행_수를_돌려준다() {
+        device("tok-a", MEMBER);
+        row(PushType.COMMENT, MEMBER, null, NOW.minusMinutes(2));
+        row(PushType.REPLY, MEMBER, null, NOW.minusMinutes(1));
+        row(PushType.DAILY, MEMBER, null, NOW.minusMinutes(1)); // 설정 없음 → SKIPPED, 시도 아님
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false))
+                .thenReturn(new PushSender.SendResult(List.of(), 0, true));
+
+        PushDispatchService.DispatchResult result = service.dispatchDue();
+
+        assertThat(result.attempted()).isEqualTo(2);
+        assertThat(result.succeeded()).isEqualTo(1);
     }
 
     private static <T> T eq(T value) {

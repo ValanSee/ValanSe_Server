@@ -47,28 +47,43 @@ public class PushDispatchService {
     private final PushProperties properties;
     private final Clock clock;
 
-    /** 발송한(SENT) 행 수를 돌려줍니다. */
-    public int dispatchDue() {
+    /**
+     * 한 번의 발송 실행 결과.
+     * @param attempted FCM 발송을 시도한 행 수(처리 중 예외가 난 행 포함)
+     * @param succeeded 발송에 성공해 SENT 가 된 행 수
+     */
+    public record DispatchResult(int attempted, int succeeded) {
+    }
+
+    private enum Outcome { NOT_ATTEMPTED, SENT, NOT_DELIVERED }
+
+    public DispatchResult dispatchDue() {
         if (!properties.isEnabled() || pushSender.isEmpty()) {
-            return 0;
+            return new DispatchResult(0, 0);
         }
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         List<PushOutbox> due = outboxRepository.findDue(now, PageRequest.of(0, BATCH_SIZE));
-        int sent = 0;
+        int attempted = 0;
+        int succeeded = 0;
         for (PushOutbox row : due) {
             try {
-                if (dispatch(row, now, pushSender.get())) {
-                    sent++;
+                Outcome outcome = dispatch(row, now, pushSender.get());
+                if (outcome != Outcome.NOT_ATTEMPTED) {
+                    attempted++;
+                }
+                if (outcome == Outcome.SENT) {
+                    succeeded++;
                 }
             } catch (RuntimeException exception) {
-                // 한 행의 실패가 나머지 행 발송을 막지 않게 한다
+                // 한 행의 실패가 나머지 행 발송을 막지 않게 한다. 실패한 시도로 세어 연속 실패 알림에 반영한다.
+                attempted++;
                 recoverAfterError(row, exception);
             }
         }
-        return sent;
+        return new DispatchResult(attempted, succeeded);
     }
 
-    private boolean dispatch(PushOutbox row, LocalDateTime now, PushSender sender) {
+    private Outcome dispatch(PushOutbox row, LocalDateTime now, PushSender sender) {
         Duration staleAfter = row.getType() == PushType.DAILY ? DAILY_STALE_AFTER : INTERACTION_STALE_AFTER;
         if (row.getSendAfter().isBefore(now.minus(staleAfter))) {
             return skip(row);
@@ -86,7 +101,7 @@ public class PushDispatchService {
         } else if (quiet) {
             row.deferTo(LocalDateTime.ofInstant(QuietHours.nextOpen(nowKst).toInstant(), ZoneOffset.UTC));
             outboxRepository.save(row);
-            return false;
+            return Outcome.NOT_ATTEMPTED;
         }
 
         if (!stillAllowed(row)) {
@@ -117,7 +132,7 @@ public class PushDispatchService {
         outboxRepository.save(row);
         // 결과를 저장한 뒤에 지운다. 비회원 기기를 지우면 이 행도 CASCADE 로 지워지므로 순서가 중요하다.
         deleteInvalidTokens(devices, result.invalidTokens(), row);
-        return sent;
+        return sent ? Outcome.SENT : Outcome.NOT_DELIVERED;
     }
 
     private void deleteInvalidTokens(List<PushDevice> devices, List<String> invalidTokens, PushOutbox row) {
@@ -156,10 +171,10 @@ public class PushDispatchService {
         }
     }
 
-    private boolean skip(PushOutbox row) {
+    private Outcome skip(PushOutbox row) {
         row.markSkipped();
         outboxRepository.save(row);
-        return false;
+        return Outcome.NOT_ATTEMPTED;
     }
 
     private boolean stillAllowed(PushOutbox row) {
