@@ -85,6 +85,7 @@ public class SecurityConfig {
                                 "/auth/kakao/login",
                                 "/auth/apple/login",
                                 "/auth/admin/login",
+                                "/auth/test/login",
                                 "/auth/reissue",
                                 "/health"
                         ).permitAll()
