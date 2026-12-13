@@ -3,6 +3,8 @@ package com.valanse.valanse.common.moderation;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.dto.Vote.VoteCreateRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 
 import java.util.List;
@@ -14,9 +16,19 @@ class ForbiddenWordFilterTest {
 
     private final ForbiddenWordFilter filter = new ForbiddenWordFilter();
 
-    @Test
-    void spacedAndPunctuatedWordIsBlocked() {
-        assertThat(filter.containsForbiddenWord("씨 발!!")).isTrue();
+    @ParameterizedTest
+    @ValueSource(strings = {"씨발!!", "시발", "씨발놈", "병신같은", "s.h.i.t", "시1발", "ㅅㅂ"})
+    void profanityInOneTokenIsBlocked(String text) {
+        assertThat(filter.containsForbiddenWord(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"출시 발표", "도시 발전", "전염병 걸리기 vs 굶기", "감염병", "한강 간식", "이야 동물원",
+            "아니 미국", "어느 금요일", "질병 신고", "A조 까지", "정보 지식", "홍보 지출", "가자지구", "전자지갑",
+            "남자 지갑", "여자 지인", "수박 씨 바로 삼키기", "12시 팔굽혀펴기", "개 새끼 입양", "먹어보지 않은 음식",
+            "밤새 자지 않기", "보지 말아야 할 영화", "쳐다보지 마", "해보지 그랬어", "English it"})
+    void everydayPhrasesAreNotBlocked(String text) {
+        assertThat(filter.containsForbiddenWord(text)).isFalse();
     }
 
     @Test

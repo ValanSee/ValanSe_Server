@@ -14,6 +14,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -25,6 +26,9 @@ public class ForbiddenWordFilter {
     private static final String FORBIDDEN_PATH = "moderation/forbidden-words.txt";
     private static final String ALLOW_PATH = "moderation/forbidden-words-allow.txt";
 
+    private static final Pattern NON_LETTER = Pattern.compile("[^\\p{L}]");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
     private final List<String> forbiddenWords;
     private final List<String> allowedWords;
 
@@ -33,25 +37,31 @@ public class ForbiddenWordFilter {
         this.allowedWords = load(ALLOW_PATH);
     }
 
-    /** 소문자화 후 문자·숫자 외 모든 문자를 제거합니다. null 은 빈 문자열. */
+    /** 소문자화 후 글자(한글·영문 등) 외 모든 문자(숫자·기호·이모지·공백)를 제거합니다. null 은 빈 문자열. */
     public static String normalize(String text) {
         if (text == null) {
             return "";
         }
-        return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        return NON_LETTER.matcher(text.toLowerCase(Locale.ROOT)).replaceAll("");
     }
 
+    /** 공백으로 나눈 토큰 단위로 검사한다(토큰끼리 이어 붙이지 않는다). */
     public boolean containsForbiddenWord(String text) {
-        String normalized = normalize(text);
-        if (normalized.isEmpty()) {
+        if (text == null || text.isBlank()) {
             return false;
         }
-        for (String allowed : allowedWords) {
-            normalized = normalized.replace(allowed, "");
-        }
-        for (String word : forbiddenWords) {
-            if (normalized.contains(word)) {
-                return true;
+        for (String rawToken : WHITESPACE.split(text.trim())) {
+            String token = normalize(rawToken);
+            if (token.isEmpty()) {
+                continue;
+            }
+            for (String allowed : allowedWords) {
+                token = token.replace(allowed, "");
+            }
+            for (String word : forbiddenWords) {
+                if (token.contains(word)) {
+                    return true;
+                }
             }
         }
         return false;
