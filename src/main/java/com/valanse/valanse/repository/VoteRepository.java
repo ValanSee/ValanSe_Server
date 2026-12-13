@@ -27,6 +27,13 @@ import java.util.Optional;
  */
 public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositoryCustom {
 
+    // 비회원 글 작성 한도용 카운트. 네이티브 쿼리라 @Where(soft delete)를 타지 않아 삭제된 글도 센다.
+    @Query(value = "select count(*) from vote where anonymous_id = :anonymousId and created_at >= :since", nativeQuery = true)
+    long countAnonymousCreatedSince(@Param("anonymousId") String anonymousId, @Param("since") LocalDateTime since);
+
+    @Query(value = "select count(*) from vote where anonymous_ip_hash = :ipHash and created_at >= :since", nativeQuery = true)
+    long countAnonymousIpCreatedSince(@Param("ipHash") String ipHash, @Param("since") LocalDateTime since);
+
     // 내가 생성한 투표
     List<Vote> findAllByMemberOrderByCreatedAtDesc(Member member);
     List<Vote> findAllByMemberOrderByCreatedAtAsc(Member member);

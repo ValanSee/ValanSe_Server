@@ -34,6 +34,7 @@ public interface VoteService {
     // AI 시드 전용(ContentSeedPersistenceService). 금칙어 필터를 적용하지 않는다.
     Long createVote(Long userId, VoteCreateRequest request);
     Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
+    Long createAnonymousVote(String anonId, String ipHash, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
     PagedVoteResponse getMyVotedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);
     // /votes get 메서드 cursor기반으로 변경
     VoteListResponse getVotesByCategoryAndSort(

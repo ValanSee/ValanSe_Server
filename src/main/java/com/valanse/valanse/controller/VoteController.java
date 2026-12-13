@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
+import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.message.VoteErrorMessage;
 import com.valanse.valanse.common.util.AnonymousIpHasher;
 import com.valanse.valanse.common.util.AnonymousRequestUtils;
@@ -58,6 +59,7 @@ public class VoteController {
     private final ObjectMapper objectMapper;
     private final AnonymousVoteService anonymousVoteService;
     private final AnonymousIpHasher anonymousIpHasher;
+    private final AnonymousCreateProperties anonymousCreateProperties;
 
     @GetMapping("/mine/created")
     @Operation(
@@ -256,6 +258,42 @@ public class VoteController {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
         Map<String, MultipartFile> optionImageFiles = multipartRequest.getFileMap();
         Long voteId = voteService.createVote(userId, request, optionImageFiles);
+        return ResponseEntity.ok(new VoteCreateResponse(voteId));
+    }
+
+    @Operation(
+            summary = "비회원 투표 생성",
+            description = "로그인 없이 투표를 생성합니다. X-Anon-Id 헤더(UUID, 형식이 아니면 400)가 필요하며, 로그인 토큰이 함께 와도 비회원 글로 저장합니다. " +
+                    "request 파트에 JSON을 넣고, options[].imageKey와 같은 이름의 파일 파트를 첨부하세요. " +
+                    "예: imageKey가 option-a-image이면 option-a-image 파일 칸에 이미지를 첨부합니다. 이미지가 없는 옵션은 imageKey를 생략하세요. " +
+                    "같은 X-Anon-Id 는 24시간에 3개, 같은 IP 는 10개까지 올릴 수 있고 넘으면 429 입니다. " +
+                    "비상 스위치(anonymous-create.enabled)가 꺼져 있으면 403 입니다. 금칙어가 있으면 400 입니다. 포인트는 지급하지 않습니다.",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                            schema = @Schema(implementation = VoteCreateMultipartRequest.class),
+                            encoding = @Encoding(
+                                    name = "request",
+                                    contentType = MediaType.APPLICATION_JSON_VALUE
+                            )
+                    )
+            )
+    )
+    @PostMapping(value = "/anonymous", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<VoteCreateResponse> createAnonymousVoteWithImages(
+            @RequestParam("request") String requestJson,
+            MultipartHttpServletRequest multipartRequest,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId,
+            HttpServletRequest request
+    ) {
+        if (!anonymousCreateProperties.isEnabled()) {
+            throw new ApiException(VoteErrorMessage.ANONYMOUS_CREATE_DISABLED.message(), HttpStatus.FORBIDDEN);
+        }
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        VoteCreateRequest voteRequest = parseVoteCreateRequest(requestJson);
+        String ipHash = anonymousIpHasher.hash(AnonymousRequestUtils.clientIp(request));
+        Long voteId = voteService.createAnonymousVote(validAnonId, ipHash, voteRequest, multipartRequest.getFileMap());
         return ResponseEntity.ok(new VoteCreateResponse(voteId));
     }
 

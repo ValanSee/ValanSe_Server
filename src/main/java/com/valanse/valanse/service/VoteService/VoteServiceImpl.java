@@ -2,6 +2,7 @@ package com.valanse.valanse.service.VoteService;
 
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.api.ApiException;
+import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.message.MemberErrorMessage;
 import com.valanse.valanse.common.message.VoteErrorMessage;
@@ -40,6 +41,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime; // 기존 코드에 있었으므로 유지
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -75,6 +77,7 @@ public class VoteServiceImpl implements VoteService {
     private final DailyVoteLifecycleService dailyVoteLifecycleService;
     private final DailyVoteStreakService dailyVoteStreakService;
     private final ForbiddenWordFilter forbiddenWordFilter;
+    private final AnonymousCreateProperties anonymousCreateProperties;
 
     private static final int TRENDING_LIMIT = 5;
     private static final int MIN_TRENDING_DAYS = 1;
@@ -656,6 +659,22 @@ public class VoteServiceImpl implements VoteService {
         Long voteId = persistVote(member, null, null, request, optionImageFiles, true);
         pointService.givePoint(userId, PointType.POST_CREATE);
         return voteId;
+    }
+
+    /**
+     * 비회원 글을 저장합니다. 24시간 한도를 업로드 전에 검사하며 포인트는 지급하지 않습니다.
+     */
+    @Override
+    @Transactional
+    public Long createAnonymousVote(String anonId, String ipHash, VoteCreateRequest request,
+                                    Map<String, MultipartFile> optionImageFiles) {
+        // created_at 은 JPA auditing(JVM 기본 시간대)으로 채워지므로 같은 기준으로 컷오프를 계산한다.
+        LocalDateTime since = LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).minusHours(24);
+        if (voteRepository.countAnonymousCreatedSince(anonId, since) >= anonymousCreateProperties.getAnonDailyLimit()
+                || voteRepository.countAnonymousIpCreatedSince(ipHash, since) >= anonymousCreateProperties.getIpDailyLimit()) {
+            throw new ApiException(VoteErrorMessage.ANONYMOUS_CREATE_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
+        }
+        return persistVote(null, anonId, ipHash, request, optionImageFiles, true);
     }
 
     private Member findActiveMember(Long userId) {
