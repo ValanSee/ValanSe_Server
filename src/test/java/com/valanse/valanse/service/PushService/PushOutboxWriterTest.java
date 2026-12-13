@@ -277,6 +277,32 @@ class PushOutboxWriterTest {
     }
 
     @Test
+    void 발송차례가_된_행에는_묶지_않고_새행을_만든다() {
+        writer.enqueueComment(comment(100L, writerMember.getId(), null, "첫 댓글"));
+        PushOutbox first = outboxRepository.findAll().get(0);
+
+        // 첫 행의 send_after(12:02)가 지나 발송기가 이미 읽었을 수 있는 시점
+        setNow(13, 12, 2);
+        writer.enqueueComment(comment(101L, writerMember.getId(), null, "둘째 댓글"));
+
+        List<PushOutbox> rows = outboxRepository.findAll();
+        assertThat(rows).hasSize(2);
+        PushOutbox untouched = outboxRepository.findById(first.getId()).orElseThrow();
+        assertThat(untouched.getBundleCount()).isEqualTo(1);
+        assertThat(untouched.getBody()).isEqualTo("내 글에 댓글이 달렸어요: 첫 댓글");
+        PushOutbox fresh = rows.stream().filter(r -> !r.getId().equals(first.getId())).findFirst().orElseThrow();
+        assertThat(fresh.getDedupeKey()).isEqualTo("COMMENT:C101:M" + owner.getId());
+        assertThat(fresh.getBody()).isEqualTo("내 글에 댓글이 달렸어요: 둘째 댓글");
+        assertThat(fresh.getSendAfter()).isEqualTo(LocalDateTime.of(2026, 12, 13, 3, 4));
+
+        // 그 뒤 댓글은 아직 차례가 안 된 새 행에 묶인다
+        writer.enqueueComment(comment(102L, writerMember.getId(), null, "셋째 댓글"));
+        assertThat(outboxRepository.findAll()).hasSize(2);
+        assertThat(outboxRepository.findById(fresh.getId()).orElseThrow().getBundleCount()).isEqualTo(2);
+        assertThat(outboxRepository.findById(first.getId()).orElseThrow().getBundleCount()).isEqualTo(1);
+    }
+
+    @Test
     void 이미_발송된_행이_있으면_새_행을_만든다() {
         writer.enqueueComment(comment(100L, writerMember.getId(), null, "첫 댓글"));
         inTransaction(() -> {

@@ -13,7 +13,9 @@ import java.util.Optional;
 
 public interface PushOutboxRepository extends JpaRepository<PushOutbox, Long> {
 
-    Optional<PushOutbox> findFirstByGroupKeyAndStatus(String groupKey, PushStatus status);
+    /** 묶을 수 있는 행: 같은 그룹의 PENDING 중 아직 발송 차례가 오지 않은(send_after 가 기준 시각보다 뒤인) 행. */
+    Optional<PushOutbox> findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+            String groupKey, PushStatus status, LocalDateTime sendAfterThresholdUtc);
 
     boolean existsByDedupeKey(String dedupeKey);
 

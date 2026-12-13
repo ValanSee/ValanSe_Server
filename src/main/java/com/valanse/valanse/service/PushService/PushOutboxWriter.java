@@ -36,6 +36,8 @@ public class PushOutboxWriter {
     static final String TITLE = "발란세";
     private static final int SNIPPET_LENGTH = 30;
     private static final Duration BUNDLE_DELAY = Duration.ofMinutes(2);
+    // 발송 직전 몇 초 안의 행에도 묶지 않는다(이 트랜잭션이 커밋되기 전에 발송기가 읽는 경우 대비)
+    private static final Duration BUNDLE_GUARD = Duration.ofSeconds(5);
 
     private final PushOutboxRepository outboxRepository;
     private final MemberPushSettingRepository settingRepository;
@@ -70,7 +72,10 @@ public class PushOutboxWriter {
             return;
         }
 
-        Optional<PushOutbox> pending = outboxRepository.findFirstByGroupKeyAndStatus(groupKey, PushStatus.PENDING);
+        // 발송 차례가 된 행은 발송기가 이미 읽어 보내는 중일 수 있어(그 뒤 저장이 묶은 내용을 덮어씀) 묶지 않고 새 행을 만든다
+        LocalDateTime bundleUntil = LocalDateTime.ofInstant(clock.instant().plus(BUNDLE_GUARD), ZoneOffset.UTC);
+        Optional<PushOutbox> pending = outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+                groupKey, PushStatus.PENDING, bundleUntil);
         if (pending.isPresent()) {
             pending.get().bundle(bundledBody(reply, pending.get().getBundleCount() + 1));
             return;

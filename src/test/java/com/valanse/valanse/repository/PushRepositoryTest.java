@@ -88,14 +88,23 @@ class PushRepositoryTest {
         outbox("k3", "G2", PushStatus.PENDING, now.minusMinutes(20));
         outbox("k4", "G3", PushStatus.PENDING, now.plusMinutes(1));
 
-        assertThat(outboxRepository.findFirstByGroupKeyAndStatus("G1", PushStatus.PENDING))
+        outbox("k5", "G3", PushStatus.PENDING, now.minusMinutes(1));
+        assertThat(outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+                "G1", PushStatus.PENDING, now.minusMinutes(6)))
                 .get().extracting(PushOutbox::getDedupeKey).isEqualTo("k1");
-        assertThat(outboxRepository.findFirstByGroupKeyAndStatus("G1", PushStatus.FAILED)).isEmpty();
+        // 발송 차례가 된(send_after <= 기준) 행은 묶기 대상이 아니다
+        assertThat(outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+                "G1", PushStatus.PENDING, now)).isEmpty();
+        assertThat(outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+                "G3", PushStatus.PENDING, now))
+                .get().extracting(PushOutbox::getDedupeKey).isEqualTo("k4");
+        assertThat(outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
+                "G1", PushStatus.FAILED, now.minusHours(1))).isEmpty();
         assertThat(outboxRepository.existsByDedupeKey("k2")).isTrue();
         assertThat(outboxRepository.existsByDedupeKey("zz")).isFalse();
 
         List<PushOutbox> due = outboxRepository.findDue(now, PageRequest.of(0, 10));
-        assertThat(due).extracting(PushOutbox::getDedupeKey).containsExactly("k3", "k1");
+        assertThat(due).extracting(PushOutbox::getDedupeKey).containsExactly("k3", "k1", "k5");
         assertThat(outboxRepository.findDue(now, PageRequest.of(0, 1))).hasSize(1);
     }
 
