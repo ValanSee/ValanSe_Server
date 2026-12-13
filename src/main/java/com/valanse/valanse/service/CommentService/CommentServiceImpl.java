@@ -2,6 +2,7 @@ package com.valanse.valanse.service.CommentService;
 
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.message.AuthErrorMessage;
+import com.valanse.valanse.common.push.CommentCreatedEvent;
 import com.valanse.valanse.common.message.CommentErrorMessage;
 import com.valanse.valanse.common.message.MemberErrorMessage;
 import com.valanse.valanse.common.message.ProfileErrorMessage;
@@ -14,6 +15,7 @@ import com.valanse.valanse.dto.Comment.*;
 import com.valanse.valanse.repository.*;
 import com.valanse.valanse.service.PointService.PointService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.http.HttpStatus;
@@ -40,6 +42,7 @@ public class CommentServiceImpl implements CommentService {
     private final CommentRepository commentRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final PointService pointService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 댓글 작성자 또는 관리자가 댓글을 소프트 삭제하고 관련 카운트를 감소시키는 메서드입니다.
@@ -153,6 +156,10 @@ public class CommentServiceImpl implements CommentService {
         if (request.getParentId() == null) {
             pointService.givePoint(userId, PointType.COMMENT_CREATE);
         }
+
+        // 푸시 알림 대기열은 커밋 이후 리스너가 처리합니다.
+        eventPublisher.publishEvent(new CommentCreatedEvent(
+                savedCommentId, voteId, userId, request.getParentId(), request.getContent()));
 
         return savedCommentId;
     }

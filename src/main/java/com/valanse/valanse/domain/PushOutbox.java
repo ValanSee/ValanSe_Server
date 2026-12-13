@@ -63,13 +63,15 @@ public class PushOutbox {
     @Column(name = "send_after", nullable = false)
     private LocalDateTime sendAfter;
 
+    @Builder.Default
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 10)
-    private PushStatus status;
+    private PushStatus status = PushStatus.PENDING;
 
+    @Builder.Default
     @Column(name = "attempts", nullable = false)
-    private int attempts;
+    private int attempts = 0;
 
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
@@ -77,8 +79,9 @@ public class PushOutbox {
     @Column(name = "comment_snippet", length = 30)
     private String commentSnippet;
 
+    @Builder.Default
     @Column(name = "bundle_count", nullable = false)
-    private int bundleCount;
+    private int bundleCount = 1;
 
     @Column(name = "dedupe_key", nullable = false, length = 100)
     private String dedupeKey;
@@ -86,4 +89,10 @@ public class PushOutbox {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    /** 같은 group_key 의 새 알림이 들어와 묶일 때 개수와 본문을 갱신합니다. send_after 와 dedupe_key 는 유지합니다. */
+    public void bundle(String newBody) {
+        this.bundleCount += 1;
+        this.body = newBody;
+    }
 }
