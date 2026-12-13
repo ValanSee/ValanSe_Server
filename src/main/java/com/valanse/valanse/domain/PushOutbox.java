@@ -90,6 +90,23 @@ public class PushOutbox {
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    public void markSent(LocalDateTime now) {
+        this.status = PushStatus.SENT;
+        this.sentAt = now;
+    }
+
+    public void markSkipped() {
+        this.status = PushStatus.SKIPPED;
+    }
+
+    /** 일시 실패를 기록하고, maxAttempts 번째 실패면 FAILED 로 확정합니다. */
+    public void recordFailure(int maxAttempts) {
+        this.attempts += 1;
+        if (this.attempts >= maxAttempts) {
+            this.status = PushStatus.FAILED;
+        }
+    }
+
     /** 같은 group_key 의 새 알림이 들어와 묶일 때 개수와 본문을 갱신합니다. send_after 와 dedupe_key 는 유지합니다. */
     public void bundle(String newBody) {
         this.bundleCount += 1;
