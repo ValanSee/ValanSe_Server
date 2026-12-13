@@ -95,6 +95,11 @@ public class PushOutbox {
         this.sentAt = now;
     }
 
+    /** 방해 금지 시간에 걸린 행을 다음 발송 가능 시각으로 미룹니다(PENDING·시도 횟수 유지). */
+    public void deferTo(LocalDateTime sendAfterUtc) {
+        this.sendAfter = sendAfterUtc;
+    }
+
     public void markSkipped() {
         this.status = PushStatus.SKIPPED;
     }

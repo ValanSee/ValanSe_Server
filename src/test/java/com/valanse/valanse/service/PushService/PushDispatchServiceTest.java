@@ -383,6 +383,70 @@ class PushDispatchServiceTest {
         assertThat(output.getAll()).doesNotContain("푸시 발송 중 오류");
     }
 
+    /** KST 시각을 UTC LocalDateTime 으로 바꾼다. */
+    private static LocalDateTime kst(int day, int hour, int minute, int second) {
+        return LocalDateTime.of(2026, 12, day, hour, minute, second).minusHours(9);
+    }
+
+    @Test
+    void 이십일시_이후에는_대기행을_보내지_않는다() {
+        device("tok-a", MEMBER);
+        PushOutbox comment = row(PushType.COMMENT, MEMBER, null, kst(13, 20, 50, 0));
+        PushDispatchService night = newService(Optional.of(sender), outboxRepository, deviceRepository, kst(13, 21, 30, 0));
+
+        night.dispatchDue();
+
+        verifyNoInteractions(sender);
+        PushOutbox saved = reload(comment);
+        assertThat(saved.getStatus()).isEqualTo(PushStatus.PENDING);
+        assertThat(saved.getAttempts()).isZero();
+        assertThat(saved.getSendAfter()).isEqualTo(kst(14, 8, 0, 0));
+    }
+
+    @Test
+    void 이십시59분30초_행은_21시_틱에_보내지_않는다() {
+        device("tok-a", MEMBER);
+        PushOutbox comment = row(PushType.REPLY, MEMBER, null, kst(13, 20, 59, 30));
+        PushDispatchService tick = newService(Optional.of(sender), outboxRepository, deviceRepository, kst(13, 21, 0, 0));
+
+        tick.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(comment).getStatus()).isEqualTo(PushStatus.PENDING);
+        assertThat(reload(comment).getSendAfter()).isEqualTo(kst(14, 8, 0, 0));
+    }
+
+    @Test
+    void 밤에_도는_DAILY는_SKIPPED() {
+        device("tok-a", MEMBER);
+        setting(true, true, true);
+        PushOutbox daily = row(PushType.DAILY, MEMBER, null, kst(13, 20, 0, 0));
+        PushDispatchService lateTick = newService(Optional.of(sender), outboxRepository, deviceRepository, kst(13, 20, 59, 0));
+
+        lateTick.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(daily).getStatus()).isEqualTo(PushStatus.SKIPPED);
+    }
+
+    @Test
+    void 밤에_도는_댓글행은_다음날_8시로_미뤄진다() {
+        device("tok-a", MEMBER);
+        PushOutbox comment = row(PushType.COMMENT, MEMBER, null, kst(14, 1, 0, 0));
+        PushDispatchService dawn = newService(Optional.of(sender), outboxRepository, deviceRepository, kst(14, 2, 0, 0));
+
+        dawn.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(comment).getStatus()).isEqualTo(PushStatus.PENDING);
+        assertThat(reload(comment).getSendAfter()).isEqualTo(kst(14, 8, 0, 0));
+
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false));
+        newService(Optional.of(sender), outboxRepository, deviceRepository, kst(14, 8, 0, 0)).dispatchDue();
+        assertThat(reload(comment).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
     private static <T> T eq(T value) {
         return org.mockito.ArgumentMatchers.eq(value);
     }

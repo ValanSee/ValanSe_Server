@@ -28,4 +28,19 @@ class QuietHoursTest {
         assertThat(QuietHours.adjust(kst(13, 23, 30))).isEqualTo(kst(14, 8, 0));
         assertThat(QuietHours.adjust(kst(13, 0, 0))).isEqualTo(kst(13, 8, 0));
     }
+
+    @Test
+    void 발송은_20시59분부터_8시전까지_막는다() {
+        assertThat(QuietHours.blocksDispatch(kst(13, 20, 58))).isFalse();
+        assertThat(QuietHours.blocksDispatch(kst(13, 20, 59))).isTrue();
+        assertThat(QuietHours.blocksDispatch(kst(13, 23, 0))).isTrue();
+        assertThat(QuietHours.blocksDispatch(kst(13, 7, 59))).isTrue();
+        assertThat(QuietHours.blocksDispatch(kst(13, 8, 0))).isFalse();
+    }
+
+    @Test
+    void 다음_발송_가능시각은_다음_8시() {
+        assertThat(QuietHours.nextOpen(kst(13, 20, 59))).isEqualTo(kst(14, 8, 0));
+        assertThat(QuietHours.nextOpen(kst(13, 2, 0))).isEqualTo(kst(13, 8, 0));
+    }
 }

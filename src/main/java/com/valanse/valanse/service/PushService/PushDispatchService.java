@@ -16,8 +16,11 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,6 +38,7 @@ public class PushDispatchService {
     static final int MAX_ATTEMPTS = 3;
     static final Duration DAILY_STALE_AFTER = Duration.ofHours(3);
     static final Duration INTERACTION_STALE_AFTER = Duration.ofHours(24);
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final PushOutboxRepository outboxRepository;
     private final PushDeviceRepository deviceRepository;
@@ -66,7 +70,26 @@ public class PushDispatchService {
 
     private boolean dispatch(PushOutbox row, LocalDateTime now, PushSender sender) {
         Duration staleAfter = row.getType() == PushType.DAILY ? DAILY_STALE_AFTER : INTERACTION_STALE_AFTER;
-        if (row.getSendAfter().isBefore(now.minus(staleAfter)) || !stillAllowed(row)) {
+        if (row.getSendAfter().isBefore(now.minus(staleAfter))) {
+            return skip(row);
+        }
+
+        // 방해 금지: 쌓을 때 보정했어도 재시도·지연된 행이 밤에 나가지 않게 발송 시점에 다시 확인한다
+        ZonedDateTime nowKst = now.atZone(ZoneOffset.UTC).withZoneSameInstant(KST);
+        boolean quiet = QuietHours.blocksDispatch(nowKst);
+        if (row.getType() == PushType.DAILY) {
+            // 매일 알림은 그날 20:59 전에만 보낸다. 밤을 넘기면 다음 날 아침에 보내지 않고 버린다.
+            LocalDate sendDate = row.getSendAfter().atZone(ZoneOffset.UTC).withZoneSameInstant(KST).toLocalDate();
+            if (quiet || !sendDate.equals(nowKst.toLocalDate())) {
+                return skip(row);
+            }
+        } else if (quiet) {
+            row.deferTo(LocalDateTime.ofInstant(QuietHours.nextOpen(nowKst).toInstant(), ZoneOffset.UTC));
+            outboxRepository.save(row);
+            return false;
+        }
+
+        if (!stillAllowed(row)) {
             return skip(row);
         }
 
