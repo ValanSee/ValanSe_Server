@@ -49,4 +49,22 @@ public class MemberPushSetting {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /** 매일 알림 설정을 바꿉니다. 켜면 동의 시각, 끄면 철회 시각을 now 로 남깁니다. */
+    public void changeDaily(boolean enabled, LocalDateTime now) {
+        this.dailyEnabled = enabled;
+        if (enabled) {
+            this.dailyConsentedAt = now;
+        } else {
+            this.dailyWithdrawnAt = now;
+        }
+    }
+
+    public void changeComment(boolean enabled) {
+        this.commentEnabled = enabled;
+    }
+
+    public void changeReply(boolean enabled) {
+        this.replyEnabled = enabled;
+    }
 }
