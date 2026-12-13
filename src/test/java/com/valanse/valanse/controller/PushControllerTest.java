@@ -387,4 +387,32 @@ class PushControllerTest {
         Long deviceId = deviceRepository.findByToken("tok-optout").orElseThrow().getId();
         assertThat(outboxRepository.findAll()).noneMatch(row -> deviceId.equals(row.getDeviceId()));
     }
+
+    @Test
+    @DisplayName("토큰이 255자를 넘으면 설정 변경·연결 해제는 400")
+    void 토큰_길이_검증() throws Exception {
+        String longToken = "t".repeat(256);
+
+        mockMvc.perform(put("/push/settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + longToken + "\",\"daily\":true}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/push/devices/member").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + longToken + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("탈퇴한 회원의 남은 access token 으로는 기기를 등록할 수 없다")
+    void 탈퇴한_회원은_기기를_등록할_수_없다() throws Exception {
+        Member me = saveMember();
+        me.softDelete();
+        memberRepository.saveAndFlush(me);
+
+        mockMvc.perform(withUser(put("/push/devices"), me)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-ghost\",\"platform\":\"ANDROID\",\"appVersion\":25}"))
+                .andExpect(status().isForbidden());
+        assertThat(deviceRepository.findByToken("tok-ghost")).isEmpty();
+        assertThat(settingRepository.findById(me.getId())).isEmpty();
+    }
 }

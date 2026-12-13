@@ -43,7 +43,7 @@ public class PushController {
         return new PushDeviceResponse(device.getId());
     }
 
-    @Operation(summary = "푸시 기기 회원 연결 해제", description = "로그아웃 시 호출합니다. 토큰의 member_id 를 비웁니다.")
+    @Operation(summary = "푸시 기기 회원 연결 해제", description = "로그아웃 시 호출합니다. 토큰의 member_id 를 비웁니다. 만료된 access token 을 보내면 401 이므로 Authorization 헤더 없이 호출하세요(토큰 자체가 자격).")
     @DeleteMapping("/devices/member")
     public ResponseEntity<Void> unlinkMember(@Valid @RequestBody PushTokenRequest request) {
         deviceService.unlinkMember(SecurityUtils.currentMemberIdOrNull(), request.getToken());
@@ -64,7 +64,7 @@ public class PushController {
             description = "보낸 항목만 바꿉니다. daily 가 바뀌면 dailyChangedAt(KST)을 돌려줍니다. 비로그인이 comment/reply 를 보내면 400 입니다."
     )
     @PutMapping("/settings")
-    public PushSettingsUpdateResponse updateSettings(@RequestBody PushSettingsRequest request) {
+    public PushSettingsUpdateResponse updateSettings(@Valid @RequestBody PushSettingsRequest request) {
         return settingService.update(SecurityUtils.currentMemberIdOrNull(), request);
     }
 }

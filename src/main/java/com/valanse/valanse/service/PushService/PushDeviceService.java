@@ -1,11 +1,14 @@
 package com.valanse.valanse.service.PushService;
 
+import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.domain.MemberPushSetting;
 import com.valanse.valanse.domain.PushDevice;
 import com.valanse.valanse.dto.Push.PushDeviceRequest;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
+import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +25,7 @@ import java.time.ZoneOffset;
 public class PushDeviceService {
 
     private final PushDeviceRepository deviceRepository;
+    private final MemberRepository memberRepository;
     private final MemberPushSettingRepository settingRepository;
     private final Clock clock;
 
@@ -30,6 +34,10 @@ public class PushDeviceService {
      * 로그인 상태인데 회원 설정 행이 없으면 기기의 매일 알림 설정을 복사해 만듭니다.
      */
     public PushDevice register(Long memberId, PushDeviceRequest request) {
+        if (memberId != null && memberRepository.findById(memberId).map(m -> m.getDeletedAt() != null).orElse(true)) {
+            // 탈퇴 회원이 아직 만료되지 않은 access token 으로 기기·설정을 다시 만들지 못하게 한다
+            throw new ApiException("탈퇴한 회원입니다.", HttpStatus.FORBIDDEN);
+        }
         LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
         PushDevice device = deviceRepository.findByToken(request.getToken())
                 .orElseGet(() -> PushDevice.builder().token(request.getToken()).platform(request.getPlatform()).build());
@@ -48,7 +56,9 @@ public class PushDeviceService {
 
     /**
      * 토큰의 회원 연결을 끊습니다. 로그인한 호출자(callerMemberId)는 자기 소유 기기만 끊을 수 있고, 아니면 아무 일도 하지 않습니다.
-     * 비로그인(만료된 토큰으로 로그아웃)은 토큰 자체를 자격으로 보고 허용합니다. 모르는 토큰도 아무 일도 하지 않습니다.
+     * Authorization 헤더 없는 비로그인 호출은 허용하며, 이때는 FCM 토큰 자체를 자격으로 봅니다. 모르는 토큰은 아무 일도 하지 않습니다.
+     * 만료된 access token 을 담은 요청은 여기까지 오지 못하고 JwtTokenFilter 에서 401 로 거절되므로,
+     * 클라이언트는 로그아웃(토큰 갱신 실패로 조용히 끝나는 경우 포함) 해제 요청을 Authorization 헤더 없이 보내야 합니다.
      */
     public void unlinkMember(Long callerMemberId, String token) {
         deviceRepository.findByToken(token)

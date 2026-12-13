@@ -1,5 +1,6 @@
 package com.valanse.valanse.dto.Push;
 
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -9,6 +10,7 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor
 public class PushSettingsRequest {
+    @Size(max = 255, message = "FCM 토큰은 255자 이하로 입력해주세요.")
     private String token;
     private Boolean daily;
     private Boolean comment;
