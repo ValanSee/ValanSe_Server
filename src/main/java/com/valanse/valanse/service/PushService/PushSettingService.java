@@ -72,6 +72,9 @@ public class PushSettingService {
         if (dailyChanged) {
             setting.changeDaily(request.getDaily(), now);
         }
+        if (Boolean.FALSE.equals(request.getDaily())) {
+            withdrawDeviceDaily(memberId, request.getToken(), now);
+        }
         if (request.getComment() != null) {
             setting.changeComment(request.getComment());
         }
@@ -80,6 +83,19 @@ public class PushSettingService {
         }
         return new PushSettingsUpdateResponse(setting.isDailyEnabled(), setting.isCommentEnabled(),
                 setting.isReplyEnabled(), changedAt(dailyChanged, now));
+    }
+
+    /**
+     * 회원이 매일 알림을 끄면, 토큰으로 준 자기 기기에 남은 비회원 시절 동의도 철회합니다.
+     * 그러지 않으면 로그아웃·탈퇴로 기기가 비회원으로 돌아갈 때 끈 사람에게 매일 알림이 다시 갑니다.
+     */
+    private void withdrawDeviceDaily(Long memberId, String token, LocalDateTime now) {
+        if (token == null || token.isBlank()) {
+            return;
+        }
+        deviceRepository.findByToken(token)
+                .filter(device -> memberId.equals(device.getMemberId()) && device.isDailyEnabled())
+                .ifPresent(device -> device.changeDaily(false, now));
     }
 
     /** 비로그인이 쓰는 기기 조회. 회원 소유 기기면 토큰만으로 설정을 건드릴 수 없으므로 403 입니다. */

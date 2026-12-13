@@ -56,8 +56,17 @@ public class PushDeviceService {
                 .ifPresent(PushDevice::unlinkMember);
     }
 
-    /** 회원 탈퇴 시 그 회원의 모든 기기 연결을 끊습니다. */
+    /**
+     * 회원 탈퇴 시 그 회원의 모든 기기 연결을 끊습니다. 비회원 기기로 돌아간 뒤 예전 비회원 동의로 매일 알림이
+     * 다시 가지 않도록, 켜져 있던 기기의 매일 알림은 먼저 철회(daily_withdrawn_at = now)합니다.
+     */
     public void unlinkAllForMember(Long memberId) {
-        deviceRepository.findAllByMemberId(memberId).forEach(PushDevice::unlinkMember);
+        LocalDateTime now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
+        deviceRepository.findAllByMemberId(memberId).forEach(device -> {
+            if (device.isDailyEnabled()) {
+                device.changeDaily(false, now);
+            }
+            device.unlinkMember();
+        });
     }
 }

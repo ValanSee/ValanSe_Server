@@ -9,7 +9,9 @@ import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
+import com.valanse.valanse.repository.PushOutboxRepository;
 import com.valanse.valanse.service.MemberService.MemberService;
+import com.valanse.valanse.service.PushService.DailyPushService;
 import com.valanse.valanse.service.RefreshTokenService.RefreshTokenServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,8 @@ class PushControllerTest {
     @Autowired private PushDeviceRepository deviceRepository;
     @Autowired private MemberPushSettingRepository settingRepository;
     @Autowired private MemberService memberService;
+    @Autowired private PushOutboxRepository outboxRepository;
+    @Autowired private DailyPushService dailyPushService;
     @MockBean private RefreshTokenServiceImpl refreshTokenService;
 
     private Member saveMember() {
@@ -314,5 +318,73 @@ class PushControllerTest {
                         .content("{\"token\":\"tok-member-device\",\"daily\":true}"))
                 .andExpect(status().isForbidden());
         assertThat(deviceRepository.findByToken("tok-member-device").orElseThrow().isDailyEnabled()).isFalse();
+    }
+
+    private void withdraw(Member member) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(member.getId().toString(), "dummy"));
+        try {
+            memberService.deleteMemberById();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    @DisplayName("회원이 매일 알림을 끄면 토큰으로 준 그 기기의 비회원 동의도 꺼진다")
+    void 회원이_매일알림을_끄면_그_기기의_비회원동의도_꺼진다() throws Exception {
+        Member me = saveMember();
+        Member other = saveMember();
+        saveDevice("tok-mine", null, true, NOW_UTC.minusDays(1));
+        register(me, "tok-mine");
+        saveDevice("tok-others", other.getId(), true, NOW_UTC.minusDays(1));
+
+        mockMvc.perform(withUser(put("/push/settings"), me).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-mine\",\"daily\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.daily").value(false));
+        PushDevice mine = deviceRepository.findByToken("tok-mine").orElseThrow();
+        assertThat(mine.isDailyEnabled()).isFalse();
+        assertThat(mine.getDailyWithdrawnAt()).isEqualTo(NOW_UTC);
+
+        // 다른 회원 소유 기기 토큰은 건드리지 않는다
+        mockMvc.perform(withUser(put("/push/settings"), me).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-others\",\"daily\":false}"))
+                .andExpect(status().isOk());
+        assertThat(deviceRepository.findByToken("tok-others").orElseThrow().isDailyEnabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 그 회원 기기의 매일 알림 동의도 꺼진다")
+    void 탈퇴하면_기기의_매일동의도_꺼진다() throws Exception {
+        Member me = saveMember();
+        saveDevice("tok-leaving", null, true, NOW_UTC.minusDays(1));
+        register(me, "tok-leaving");
+
+        withdraw(me);
+
+        PushDevice device = deviceRepository.findByToken("tok-leaving").orElseThrow();
+        assertThat(device.getMemberId()).isNull();
+        assertThat(device.isDailyEnabled()).isFalse();
+        assertThat(device.getDailyWithdrawnAt()).isEqualTo(NOW_UTC);
+    }
+
+    @Test
+    @DisplayName("매일 알림을 끈 회원이 로그아웃해도 그 기기로 매일 알림이 쌓이지 않는다")
+    void 로그아웃후에도_끈_사람에게는_매일알림이_쌓이지_않는다() throws Exception {
+        Member me = saveMember();
+        saveDevice("tok-optout", null, true, NOW_UTC.minusDays(1));
+        register(me, "tok-optout");
+        mockMvc.perform(withUser(put("/push/settings"), me).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-optout\",\"daily\":false}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/push/devices/member").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"tok-optout\"}"))
+                .andExpect(status().isNoContent());
+
+        dailyPushService.enqueueToday();
+
+        Long deviceId = deviceRepository.findByToken("tok-optout").orElseThrow().getId();
+        assertThat(outboxRepository.findAll()).noneMatch(row -> deviceId.equals(row.getDeviceId()));
     }
 }
