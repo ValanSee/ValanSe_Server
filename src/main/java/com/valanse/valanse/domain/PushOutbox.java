@@ -99,9 +99,13 @@ public class PushOutbox {
         this.status = PushStatus.SKIPPED;
     }
 
-    /** 일시 실패를 기록하고, maxAttempts 번째 실패면 FAILED 로 확정합니다. */
-    public void recordFailure(int maxAttempts) {
+    /** 발송 직전에 시도 횟수를 하나 올립니다. 발송 뒤 저장이 실패해도 같은 행을 무한히 다시 보내지 않게 먼저 저장합니다. */
+    public void claimAttempt() {
         this.attempts += 1;
+    }
+
+    /** 일시 실패 뒤 호출합니다. 이미 maxAttempts 번 시도했으면 FAILED 로 확정하고, 아니면 PENDING 으로 남겨 재시도합니다. */
+    public void failIfExhausted(int maxAttempts) {
         if (this.attempts >= maxAttempts) {
             this.status = PushStatus.FAILED;
         }

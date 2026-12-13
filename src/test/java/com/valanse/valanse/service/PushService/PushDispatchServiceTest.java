@@ -13,9 +13,12 @@ import com.valanse.valanse.repository.PushOutboxRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.Clock;
@@ -28,18 +31,23 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class PushDispatchServiceTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 13, 10, 0); // UTC
@@ -70,8 +78,13 @@ class PushDispatchServiceTest {
     }
 
     private PushDispatchService newService(Optional<PushSender> pushSender) {
-        Clock clock = Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneId.of("Asia/Seoul"));
-        return new PushDispatchService(outboxRepository, deviceRepository, settingRepository,
+        return newService(pushSender, outboxRepository, deviceRepository, NOW);
+    }
+
+    private PushDispatchService newService(Optional<PushSender> pushSender, PushOutboxRepository outbox,
+                                           PushDeviceRepository devices, LocalDateTime nowUtc) {
+        Clock clock = Clock.fixed(nowUtc.toInstant(ZoneOffset.UTC), ZoneId.of("Asia/Seoul"));
+        return new PushDispatchService(outbox, devices, settingRepository,
                 pushSender, properties, clock);
     }
 
@@ -296,6 +309,78 @@ class PushDispatchServiceTest {
         assertThat(reload(freshDaily).getStatus()).isEqualTo(PushStatus.SENT);
         assertThat(reload(staleComment).getStatus()).isEqualTo(PushStatus.SKIPPED);
         assertThat(reload(freshComment).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    @Test
+    void 발송후_저장이_실패해도_다시_보내지_않는다() {
+        device("tok-a", MEMBER);
+        PushOutbox row = row(PushType.COMMENT, MEMBER, null, NOW.minusMinutes(1));
+        // 발송 성공 뒤 SENT 저장만 실패하는 저장소
+        PushOutboxRepository flakyOutbox = mock(PushOutboxRepository.class, delegatesTo(outboxRepository));
+        doAnswer(invocation -> {
+            PushOutbox saving = invocation.getArgument(0);
+            if (saving.getStatus() == PushStatus.SENT) {
+                throw new IllegalStateException("db write failed");
+            }
+            return outboxRepository.save(saving);
+        }).when(flakyOutbox).save(any(PushOutbox.class));
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false));
+        PushDispatchService flaky = newService(Optional.of(sender), flakyOutbox, deviceRepository, NOW);
+
+        for (int i = 0; i < 6; i++) {
+            flaky.dispatchDue();
+        }
+
+        verify(sender, times(PushDispatchService.MAX_ATTEMPTS)).send(anyList(), anyString(), anyString(), anyMap());
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.FAILED);
+    }
+
+    @Test
+    void 무효토큰_삭제가_실패해도_SENT로_남는다() {
+        device("tok-good", MEMBER);
+        device("tok-bad", MEMBER);
+        PushOutbox row = row(PushType.COMMENT, MEMBER, null, NOW.minusMinutes(1));
+        PushDeviceRepository flakyDevices = mock(PushDeviceRepository.class, delegatesTo(deviceRepository));
+        doThrow(new IllegalStateException("delete failed")).when(flakyDevices).delete(any(PushDevice.class));
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of("tok-bad"), 1, false));
+        PushDispatchService flaky = newService(Optional.of(sender), outboxRepository, flakyDevices, NOW);
+
+        flaky.dispatchDue();
+        flaky.dispatchDue();
+
+        verify(sender, times(1)).send(anyList(), anyString(), anyString(), anyMap());
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    @Test
+    void 비회원_기기_무효토큰이면_행이_지워져도_에러없이_끝난다(CapturedOutput output) {
+        PushDevice guest = guestDevice("tok-guest", true, NOW.minusDays(1));
+        PushOutbox row = row(PushType.DAILY, null, guest.getId(), NOW.minusMinutes(1));
+        // 운영 DB 의 ON DELETE CASCADE(기기 삭제 → 대기 행 삭제)를 흉내 낸다
+        PushDeviceRepository cascading = mock(PushDeviceRepository.class, delegatesTo(deviceRepository));
+        doAnswer(invocation -> {
+            PushDevice deleting = invocation.getArgument(0);
+            outboxRepository.findAll().stream()
+                    .filter(o -> deleting.getId().equals(o.getDeviceId()))
+                    .forEach(outboxRepository::delete);
+            deviceRepository.delete(deleting);
+            return null;
+        }).when(cascading).delete(any(PushDevice.class));
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of("tok-guest"), 0, false));
+        PushDispatchService service = newService(Optional.of(sender), outboxRepository, cascading, NOW);
+
+        service.dispatchDue();
+        service.dispatchDue();
+
+        verify(sender, times(1)).send(anyList(), anyString(), anyString(), anyMap());
+        assertThat(outboxRepository.findById(row.getId())).isEmpty();
+        // 지워진 행을 다시 저장(merge → INSERT)하면 운영 DB 에서는 FK 오류가 난다
+        assertThat(outboxRepository.findAll()).isEmpty();
+        assertThat(deviceRepository.findByToken("tok-guest")).isEmpty();
+        assertThat(output.getAll()).doesNotContain("푸시 발송 중 오류");
     }
 
     private static <T> T eq(T value) {

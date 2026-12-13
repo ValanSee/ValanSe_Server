@@ -4,6 +4,7 @@ import com.valanse.valanse.common.config.PushProperties;
 import com.valanse.valanse.domain.MemberPushSetting;
 import com.valanse.valanse.domain.PushDevice;
 import com.valanse.valanse.domain.PushOutbox;
+import com.valanse.valanse.domain.enums.PushStatus;
 import com.valanse.valanse.domain.enums.PushType;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
@@ -56,8 +57,8 @@ public class PushDispatchService {
                     sent++;
                 }
             } catch (RuntimeException exception) {
-                // 한 행의 실패가 나머지 행 발송을 막지 않게 한다. 행은 PENDING 으로 남아 다음 실행에서 재시도된다.
-                log.error("푸시 발송 중 오류. outboxId={}", row.getId(), exception);
+                // 한 행의 실패가 나머지 행 발송을 막지 않게 한다
+                recoverAfterError(row, exception);
             }
         }
         return sent;
@@ -74,28 +75,62 @@ public class PushDispatchService {
             return skip(row);
         }
 
+        // 보내기 전에 시도 횟수를 먼저 저장한다. 발송 뒤 단계가 실패해도 한 행은 최대 MAX_ATTEMPTS 번만 나간다.
+        row.claimAttempt();
+        outboxRepository.save(row);
+
         List<String> tokens = devices.stream().map(PushDevice::getToken).toList();
         PushSender.SendResult result = sender.send(tokens, row.getTitle(), row.getBody(),
                 Map.of("link", row.getLink(), "type", row.getType().name()));
 
-        if (!result.invalidTokens().isEmpty()) {
-            devices.stream()
-                    .filter(device -> result.invalidTokens().contains(device.getToken()))
-                    .forEach(deviceRepository::delete);
-        }
-
-        if (result.successCount() > 0) {
+        boolean sent = result.successCount() > 0;
+        if (sent) {
             row.markSent(now);
-            outboxRepository.save(row);
-            return true;
-        }
-        if (result.retryable()) {
-            row.recordFailure(MAX_ATTEMPTS);
+        } else if (result.retryable()) {
+            row.failIfExhausted(MAX_ATTEMPTS);
         } else {
             row.markSkipped();
         }
         outboxRepository.save(row);
-        return false;
+        // 결과를 저장한 뒤에 지운다. 비회원 기기를 지우면 이 행도 CASCADE 로 지워지므로 순서가 중요하다.
+        deleteInvalidTokens(devices, result.invalidTokens(), row);
+        return sent;
+    }
+
+    private void deleteInvalidTokens(List<PushDevice> devices, List<String> invalidTokens, PushOutbox row) {
+        if (invalidTokens.isEmpty()) {
+            return;
+        }
+        try {
+            devices.stream()
+                    .filter(device -> invalidTokens.contains(device.getToken()))
+                    .forEach(deviceRepository::delete);
+        } catch (RuntimeException exception) {
+            // 발송 결과는 이미 저장했다. 토큰은 다음 발송에서 다시 무효로 응답되면 그때 지운다.
+            log.warn("무효 토큰 삭제 실패. outboxId={}", row.getId(), exception);
+        }
+    }
+
+    /**
+     * 행 처리 중 예외가 나면 DB 의 현재 상태를 다시 읽어, 시도 횟수를 다 쓴 PENDING 행은 FAILED 로 닫습니다.
+     * 그 사이 행이 지워졌으면(기기·회원 삭제 CASCADE) 할 일이 없으므로 에러로 남기지 않습니다.
+     */
+    private void recoverAfterError(PushOutbox row, RuntimeException exception) {
+        try {
+            Optional<PushOutbox> current = outboxRepository.findById(row.getId());
+            if (current.isEmpty()) {
+                log.info("처리 중 푸시 대기 행이 지워졌습니다. outboxId={}", row.getId());
+                return;
+            }
+            log.error("푸시 발송 중 오류. outboxId={}", row.getId(), exception);
+            PushOutbox reloaded = current.get();
+            if (reloaded.getStatus() == PushStatus.PENDING && reloaded.getAttempts() >= MAX_ATTEMPTS) {
+                reloaded.failIfExhausted(MAX_ATTEMPTS);
+                outboxRepository.save(reloaded);
+            }
+        } catch (RuntimeException recoveryFailure) {
+            log.error("푸시 발송 오류 후 상태 복구 실패. outboxId={}", row.getId(), recoveryFailure);
+        }
     }
 
     private boolean skip(PushOutbox row) {
