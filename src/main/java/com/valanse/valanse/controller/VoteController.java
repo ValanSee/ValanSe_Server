@@ -225,7 +225,7 @@ public class VoteController {
             @RequestBody VoteCreateRequest request
     ) {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
-        Long voteId = voteService.createVote(userId, request);
+        Long voteId = voteService.createVote(userId, request, Map.of());
         return ResponseEntity.ok(new VoteCreateResponse(voteId));
     }
 

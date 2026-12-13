@@ -5,6 +5,7 @@ import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.message.MemberErrorMessage;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.moderation.ForbiddenWordFilter;
 import com.valanse.valanse.domain.*;
 import com.valanse.valanse.domain.enums.PinType;
 import com.valanse.valanse.domain.enums.PointType;
@@ -73,6 +74,7 @@ public class VoteServiceImpl implements VoteService {
     private final DailyVoteParticipationService dailyVoteParticipationService;
     private final DailyVoteLifecycleService dailyVoteLifecycleService;
     private final DailyVoteStreakService dailyVoteStreakService;
+    private final ForbiddenWordFilter forbiddenWordFilter;
 
     private static final int TRENDING_LIMIT = 5;
     private static final int MIN_TRENDING_DAYS = 1;
@@ -640,39 +642,60 @@ public class VoteServiceImpl implements VoteService {
     @Override
     @Transactional
     public Long createVote(Long userId, VoteCreateRequest request) {
-        return createVote(userId, request, Map.of());
+        // AI 시드 전용: 금칙어 검사 없음
+        Member member = findActiveMember(userId);
+        Long voteId = persistVote(member, null, null, request, Map.of(), false);
+        pointService.givePoint(userId, PointType.POST_CREATE);
+        return voteId;
     }
 
     @Override
     @Transactional
     public Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles) {
-        // 1. 회원 검증
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(userId)
+        Member member = findActiveMember(userId);
+        Long voteId = persistVote(member, null, null, request, optionImageFiles, true);
+        pointService.givePoint(userId, PointType.POST_CREATE);
+        return voteId;
+    }
+
+    private Member findActiveMember(Long userId) {
+        return memberRepository.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new ApiException(MemberErrorMessage.MEMBER_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+    }
 
-
-        // **수정된 부분: 제목 길이 검증 시 .trim() 추가**
+    /**
+     * 투표·선택지·댓글 그룹을 저장합니다(제목·옵션 수·이미지 키 검증 → 금칙어 검사 → 업로드 → 저장).
+     * member 가 null 이면 비회원 글(anonymousId 필수). 포인트 지급은 호출자 몫입니다.
+     */
+    private Long persistVote(Member member, String anonymousId, String anonymousIpHash,
+                             VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles,
+                             boolean checkForbiddenWords) {
         String trimmedTitle = request.getTitle() != null ? request.getTitle().trim() : null;
         if (trimmedTitle == null || trimmedTitle.isEmpty() || trimmedTitle.length() > 25) {
             throw new ApiException(VoteErrorMessage.VOTE_TITLE_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
 
-        // 2. 투표 생성 (아직 데이터베이스에 저장되지 않은 비영속 상태)
-        Vote vote = Vote.builder()
-                .title(request.getTitle())
-                .content(request.getContent())
-                .category(request.getCategory())
-                .member(member)
-                .pinType(PinType.NONE)
-                .build();
-
-        // 3. 투표 옵션 생성 및 추가 (최대 4개 옵션 제한)
         List<VoteCreateRequest.OptionRequest> options = request.getOptions();
         if (options == null || options.isEmpty() || options.size() > 4) {
             throw new ApiException(VoteErrorMessage.VOTE_OPTION_COUNT_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
 
         validateOptionImageKeys(options);
+
+        // 이미지 업로드 전에 금칙어를 검사해 불필요한 업로드를 막는다.
+        if (checkForbiddenWords) {
+            forbiddenWordFilter.validate(request);
+        }
+
+        Vote vote = Vote.builder()
+                .title(request.getTitle())
+                .content(request.getContent())
+                .category(request.getCategory())
+                .member(member)
+                .anonymousId(anonymousId)
+                .anonymousIpHash(anonymousIpHash)
+                .pinType(PinType.NONE)
+                .build();
 
         VoteLabel[] labels = VoteLabel.values();
         for (int i = 0; i < options.size(); i++) {
@@ -683,25 +706,18 @@ public class VoteServiceImpl implements VoteService {
                     .imageUrl(imageUrl)
                     .label(labels[i])
                     .build();
-            vote.addVoteOption(voteOption); // Vote 엔티티에 옵션 추가
+            vote.addVoteOption(voteOption);
         }
 
-        // **수정된 부분: Vote를 먼저 저장하여 ID를 할당받은 영속 상태의 객체를 얻음**
-        Vote savedVote = voteRepository.save(vote); // 투표를 저장하고, ID가 할당된 영속 객체를 반환받음
+        Vote savedVote = voteRepository.save(vote);
 
-        // 4. CommentGroup 생성 (Vote와 1:1 관계)
-        // CommentGroup을 빌드할 때, ID가 할당된 'savedVote' 객체를 사용
         CommentGroup commentGroup = CommentGroup.builder()
-                .vote(savedVote) // 이제 'vote' 대신 'savedVote'를 사용하여 유효한 ID를 가진 Vote와 연결
+                .vote(savedVote)
                 .totalCommentCount(0)
                 .build();
+        commentGroupRepository.save(commentGroup);
 
-        commentGroupRepository.save(commentGroup); // CommentGroup 저장
-
-        // 게시물 작성 포인트 지급
-        pointService.givePoint(userId, PointType.POST_CREATE);
-
-        return savedVote.getId(); // 저장된 투표의 ID를 반환
+        return savedVote.getId();
     }
 
     private void validateOptionImageKeys(List<VoteCreateRequest.OptionRequest> options) {

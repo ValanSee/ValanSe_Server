@@ -31,6 +31,7 @@ public interface VoteService {
     // anonId: X-Anon-Id 헤더 원문(없거나 형식이 잘못되면 무시). 비로그인일 때만 익명 투표 여부에 쓴다.
     VoteDetailResponse getVoteDetailById(Long voteId, String anonId);
     PagedVoteResponse getMyCreatedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);
+    // AI 시드 전용(ContentSeedPersistenceService). 금칙어 필터를 적용하지 않는다.
     Long createVote(Long userId, VoteCreateRequest request);
     Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
     PagedVoteResponse getMyVotedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);

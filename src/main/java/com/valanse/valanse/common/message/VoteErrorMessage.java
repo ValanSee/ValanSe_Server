@@ -26,7 +26,8 @@ public enum VoteErrorMessage {
     PERMISSION_DENIED("권한이 없습니다."),
     POST_NOT_FOUND("게시물이 존재하지 않습니다."),
     ANONYMOUS_VOTE_RATE_LIMITED("잠시 후 다시 시도해 주세요."),
-    ANONYMOUS_ID_INVALID("익명 식별자가 올바르지 않습니다.");
+    ANONYMOUS_ID_INVALID("익명 식별자가 올바르지 않습니다."),
+    FORBIDDEN_WORD("올릴 수 없는 표현이 있어요");
 
     private final String message;
 
