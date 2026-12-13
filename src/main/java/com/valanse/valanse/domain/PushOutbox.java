@@ -1,0 +1,89 @@
+package com.valanse.valanse.domain;
+
+import com.valanse.valanse.domain.enums.PushStatus;
+import com.valanse.valanse.domain.enums.PushType;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.LocalDateTime;
+
+/**
+ * 보낼 푸시 알림 대기열. 같은 group_key 의 PENDING 행은 묶어서(bundleCount) 보내고,
+ * dedupe_key(NULL 없는 유니크 키)로 중복 적재를 막는다.
+ */
+@Entity
+@Table(
+        name = "push_outbox",
+        uniqueConstraints = @UniqueConstraint(name = "uk_push_outbox_dedupe_key", columnNames = "dedupe_key"),
+        indexes = {
+                @Index(name = "idx_push_outbox_status_send_after", columnList = "status, send_after"),
+                @Index(name = "idx_push_outbox_group_status", columnList = "group_key, status")
+        }
+)
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+@Builder
+public class PushOutbox {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "type", nullable = false, length = 20)
+    private PushType type;
+
+    @Column(name = "member_id")
+    private Long memberId;
+
+    @Column(name = "device_id")
+    private Long deviceId;
+
+    @Column(name = "group_key", nullable = false, length = 100)
+    private String groupKey;
+
+    @Column(name = "title", nullable = false, length = 100)
+    private String title;
+
+    @Column(name = "body", nullable = false)
+    private String body;
+
+    @Column(name = "link", nullable = false)
+    private String link;
+
+    @Column(name = "send_after", nullable = false)
+    private LocalDateTime sendAfter;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "status", nullable = false, length = 10)
+    private PushStatus status;
+
+    @Column(name = "attempts", nullable = false)
+    private int attempts;
+
+    @Column(name = "sent_at")
+    private LocalDateTime sentAt;
+
+    @Column(name = "comment_snippet", length = 30)
+    private String commentSnippet;
+
+    @Column(name = "bundle_count", nullable = false)
+    private int bundleCount;
+
+    @Column(name = "dedupe_key", nullable = false, length = 100)
+    private String dedupeKey;
+
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+}
