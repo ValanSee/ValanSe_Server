@@ -13,6 +13,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 보낼 푸시 알림 대기열. 같은 group_key 의 PENDING 행은 묶어서(bundleCount) 보내고,
@@ -32,6 +35,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class PushOutbox {
+
+    private static final Pattern COMMENT_DEDUPE_KEY = Pattern.compile("^(?:COMMENT|REPLY):C(\\d+):M\\d+$");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -89,6 +94,15 @@ public class PushOutbox {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    /** 댓글·답글 행의 원 댓글 id. dedupe_key({type}:C{commentId}:M{receiverId})에서 읽고, 형식이 다르면 비어 있습니다. */
+    public Optional<Long> sourceCommentId() {
+        if (dedupeKey == null) {
+            return Optional.empty();
+        }
+        Matcher matcher = COMMENT_DEDUPE_KEY.matcher(dedupeKey);
+        return matcher.matches() ? Optional.of(Long.parseLong(matcher.group(1))) : Optional.empty();
+    }
 
     public void markSent(LocalDateTime now) {
         this.status = PushStatus.SENT;

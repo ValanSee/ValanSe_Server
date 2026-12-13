@@ -1,11 +1,15 @@
 package com.valanse.valanse.service.PushService;
 
 import com.valanse.valanse.common.config.PushProperties;
+import com.valanse.valanse.domain.Comment;
+import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.MemberPushSetting;
 import com.valanse.valanse.domain.PushDevice;
 import com.valanse.valanse.domain.PushOutbox;
 import com.valanse.valanse.domain.enums.PushStatus;
 import com.valanse.valanse.domain.enums.PushType;
+import com.valanse.valanse.repository.CommentRepository;
+import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
@@ -43,6 +47,8 @@ public class PushDispatchService {
     private final PushOutboxRepository outboxRepository;
     private final PushDeviceRepository deviceRepository;
     private final MemberPushSettingRepository settingRepository;
+    private final CommentRepository commentRepository;
+    private final MemberBlockRepository blockRepository;
     private final Optional<PushSender> pushSender;
     private final PushProperties properties;
     private final Clock clock;
@@ -104,7 +110,7 @@ public class PushDispatchService {
             return Outcome.NOT_ATTEMPTED;
         }
 
-        if (!stillAllowed(row)) {
+        if (!stillAllowed(row) || sourceCommentWithdrawn(row)) {
             return skip(row);
         }
 
@@ -192,6 +198,27 @@ public class PushDispatchService {
                 .map(device -> device.getMemberId() == null && device.isDailyEnabled()
                         && device.getDailyConsentedAt() != null)
                 .orElse(false);
+    }
+
+    /**
+     * 댓글·답글 알림이 기다리는 사이 원 댓글이 삭제됐거나 받는 사람이 작성자를 차단했으면 true.
+     * 묶인 행(bundleCount > 1)은 본문에 댓글 내용이 없고 다른 사람 댓글도 섞여 있어 확인하지 않습니다.
+     */
+    private boolean sourceCommentWithdrawn(PushOutbox row) {
+        if (row.getType() == PushType.DAILY || row.getBundleCount() > 1) {
+            return false;
+        }
+        Optional<Long> commentId = row.sourceCommentId();
+        if (commentId.isEmpty()) {
+            return false;
+        }
+        Optional<Comment> comment = commentRepository.findById(commentId.get());
+        if (comment.isEmpty() || comment.get().getDeletedAt() != null) {
+            return true;
+        }
+        Member writer = comment.get().getMember();
+        return writer != null && row.getMemberId() != null
+                && blockRepository.existsByBlockerIdAndBlockedId(row.getMemberId(), writer.getId());
     }
 
     private List<PushDevice> targetDevices(PushOutbox row) {

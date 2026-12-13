@@ -7,6 +7,10 @@ import com.valanse.valanse.domain.PushOutbox;
 import com.valanse.valanse.domain.enums.PushPlatform;
 import com.valanse.valanse.domain.enums.PushStatus;
 import com.valanse.valanse.domain.enums.PushType;
+import com.valanse.valanse.domain.Comment;
+import com.valanse.valanse.domain.Member;
+import com.valanse.valanse.repository.CommentRepository;
+import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
@@ -59,12 +63,16 @@ class PushDispatchServiceTest {
 
     private PushSender sender;
     private PushProperties properties;
+    private CommentRepository commentRepository;
+    private MemberBlockRepository blockRepository;
     private PushDispatchService service;
 
     @BeforeEach
     void setUp() {
         cleanUp();
         sender = mock(PushSender.class);
+        commentRepository = mock(CommentRepository.class);
+        blockRepository = mock(MemberBlockRepository.class);
         properties = new PushProperties();
         properties.setEnabled(true);
         service = newService(Optional.of(sender));
@@ -84,7 +92,7 @@ class PushDispatchServiceTest {
     private PushDispatchService newService(Optional<PushSender> pushSender, PushOutboxRepository outbox,
                                            PushDeviceRepository devices, LocalDateTime nowUtc) {
         Clock clock = Clock.fixed(nowUtc.toInstant(ZoneOffset.UTC), ZoneId.of("Asia/Seoul"));
-        return new PushDispatchService(outbox, devices, settingRepository,
+        return new PushDispatchService(outbox, devices, settingRepository, commentRepository, blockRepository,
                 pushSender, properties, clock);
     }
 
@@ -461,6 +469,61 @@ class PushDispatchServiceTest {
 
         assertThat(result.attempted()).isEqualTo(2);
         assertThat(result.succeeded()).isEqualTo(1);
+    }
+
+    private static final long WRITER = 9100L;
+
+    /** 댓글 id 가 dedupe_key 에 들어간 실제 형식의 댓글 알림 행. */
+    private PushOutbox commentRow(PushType type, long commentId) {
+        return outboxRepository.save(PushOutbox.builder()
+                .type(type).memberId(MEMBER)
+                .groupKey("g-" + System.nanoTime()).title("발란세").body("내 글에 댓글이 달렸어요: 안녕")
+                .link("/poll/1?from=push&type=" + type.name().toLowerCase())
+                .sendAfter(NOW.minusMinutes(1)).dedupeKey(type.name() + ":C" + commentId + ":M" + MEMBER).build());
+    }
+
+    private void sourceComment(long commentId, boolean deleted) {
+        Member writer = mock(Member.class);
+        when(writer.getId()).thenReturn(WRITER);
+        Comment comment = mock(Comment.class);
+        when(comment.getMember()).thenReturn(writer);
+        when(comment.getDeletedAt()).thenReturn(deleted ? NOW.minusSeconds(30) : null);
+        when(commentRepository.findById(commentId)).thenReturn(Optional.of(comment));
+    }
+
+    @Test
+    void 대기중_댓글이_삭제되면_보내지_않는다() {
+        device("tok-a", MEMBER);
+        sourceComment(500L, true);
+        PushOutbox deleted = commentRow(PushType.COMMENT, 500L);
+        PushOutbox purged = commentRow(PushType.REPLY, 501L); // 댓글 행 자체가 없음
+
+        service.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(deleted).getStatus()).isEqualTo(PushStatus.SKIPPED);
+        assertThat(reload(purged).getStatus()).isEqualTo(PushStatus.SKIPPED);
+    }
+
+    @Test
+    void 대기중_작성자를_차단하면_보내지_않는다() {
+        device("tok-a", MEMBER);
+        sourceComment(600L, false);
+        sourceComment(601L, false);
+        PushOutbox blocked = commentRow(PushType.COMMENT, 600L);
+        when(blockRepository.existsByBlockerIdAndBlockedId(MEMBER, WRITER)).thenReturn(true);
+
+        service.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(blocked).getStatus()).isEqualTo(PushStatus.SKIPPED);
+
+        when(blockRepository.existsByBlockerIdAndBlockedId(MEMBER, WRITER)).thenReturn(false);
+        PushOutbox fine = commentRow(PushType.REPLY, 601L);
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false));
+        service.dispatchDue();
+        assertThat(reload(fine).getStatus()).isEqualTo(PushStatus.SENT);
     }
 
     private static <T> T eq(T value) {
