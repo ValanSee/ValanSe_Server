@@ -91,9 +91,15 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 // 권한 정보 추출
                 List<GrantedAuthority> authorities = new ArrayList<>();
                 Object role = claims.get("role");
-                if (role != null) {
-                    authorities.add(new SimpleGrantedAuthority("ROLE_" + role));
+                Object tokenType = claims.get("tokenType");
+                // 배포 전 access token은 tokenType이 없지만 role은 있다. 기존 refresh token은 둘 다 없다.
+                if (role == null || !("access".equals(tokenType) || tokenType == null)) {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write(AuthErrorMessage.INVALID_TOKEN.tokenErrorResponse());
+                    return;
                 }
+                authorities.add(new SimpleGrantedAuthority("ROLE_" + role));
 
                 // 인증 객체 생성 및 SecurityContext에 설정
                 UserDetails userDetails = new User(claims.getSubject(), "", authorities);
