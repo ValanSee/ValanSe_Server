@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.zip.CRC32;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +28,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 class R2StorageServiceTest {
+
+    // libwebp 공식 테스트 데이터(webmproject/libwebp-test-data, small_1x1.webp)의 실제 바이트.
+    // 1x1 픽셀 VP8(손실) webp 파일이며, 진짜로 디코딩되는 webp 검증용 고정 데이터로만 사용한다.
+    private static final byte[] REAL_WEBP_1X1 = Base64.getDecoder().decode(
+            "UklGRlYAAABXRUJQVlA4IDoAAADwAgCdASoBAAEAAEcIhYWIhYSIAgICdaoD+AP6Ag1NGAD+/vNYf/5"
+                    + "gZt2KO//mBv/80F4SW6//zLwASUNNVAgAAAB0ZXN0MXgxAA=="
+    );
 
     private S3Client s3Client;
     private R2StorageService storageService;
@@ -120,12 +128,12 @@ class R2StorageServiceTest {
     }
 
     @Test
-    void webp_시그니처와_서브청크와_크기가_모두_올바르면_업로드한다() {
+    void 실제_webp_이미지는_디코딩_검증을_통과해_업로드한다() {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "sample.webp",
                 "image/webp",
-                webpBytes("VP8 ", 24, null)
+                REAL_WEBP_1X1
         );
 
         String imageUrl = storageService.uploadImage(file, "images");
@@ -135,12 +143,15 @@ class R2StorageServiceTest {
     }
 
     @Test
-    void webp_서브청크_타입이_올바르지_않으면_업로드하지_않는다() {
+    void 헤더와_크기는_맞지만_실제로_디코딩할_수_없는_webp는_업로드하지_않는다() {
+        // RIFF/WEBP 시그니처, 서브청크 타입(VP8 ), 선언된 전체 크기는 모두 정상이지만
+        // 실제 VP8 비트스트림이 아닌 0으로 채워진 더미 바이트 — 매직바이트만으로는 걸러지지 않고
+        // 실제 디코딩을 시도해야만 걸러지는 손상 사례
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "fake.webp",
                 "image/webp",
-                webpBytes("XXXX", 24, null)
+                webpBytes("VP8 ", 24, null)
         );
 
         ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
@@ -150,12 +161,12 @@ class R2StorageServiceTest {
     }
 
     @Test
-    void webp_RIFF_크기가_실제_파일_크기와_다르면_업로드하지_않는다() {
+    void 서브청크_데이터가_아예_없는_webp는_업로드하지_않는다() {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "fake.webp",
                 "image/webp",
-                webpBytes("VP8 ", 16, 0)
+                webpBytes("VP8 ", 16, null)
         );
 
         ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
