@@ -31,6 +31,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'software.amazon.awssdk:s3:2.25.40'
 
+    // 업로드된 webp 이미지의 실제 디코딩 검증용 ImageIO 플러그인 (순수 자바, 네이티브 바이너리 불필요)
+    implementation 'com.twelvemonkeys.imageio:imageio-webp:3.15.3'
+
     // Swagger 설정
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0'
 

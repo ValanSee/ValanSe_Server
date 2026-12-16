@@ -9,7 +9,8 @@ public enum StorageErrorMessage {
     IMAGE_DELETE_FAILED("이미지 삭제에 실패했습니다."),
     IMAGE_FILE_REQUIRED("업로드할 이미지 파일을 선택해주세요."),
     IMAGE_SIZE_EXCEEDED("이미지는 5MB 이하만 업로드할 수 있습니다."),
-    IMAGE_CONTENT_TYPE_INVALID("jpg, png, webp, gif 이미지 파일만 업로드할 수 있습니다.");
+    IMAGE_CONTENT_TYPE_INVALID("jpg, png, webp, gif 이미지 파일만 업로드할 수 있습니다."),
+    IMAGE_DIMENSION_EXCEEDED("이미지 해상도가 너무 큽니다. 더 작은 이미지로 업로드해주세요.");
 
     private final String message;
 
