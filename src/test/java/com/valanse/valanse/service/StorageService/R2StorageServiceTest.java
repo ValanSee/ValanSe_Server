@@ -20,6 +20,10 @@ import static org.mockito.Mockito.verify;
 
 class R2StorageServiceTest {
 
+    private static final byte[] PNG_SIGNATURE = {
+            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+    };
+
     private S3Client s3Client;
     private R2StorageService storageService;
 
@@ -40,7 +44,7 @@ class R2StorageServiceTest {
                 "file",
                 "sample.png",
                 "image/png",
-                "image".getBytes()
+                PNG_SIGNATURE
         );
 
         String imageUrl = storageService.uploadImage(file, "images");
@@ -61,6 +65,21 @@ class R2StorageServiceTest {
 
         ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
         assertThat(exception.getMessage()).isEqualTo(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message());
+    }
+
+    @Test
+    void Content_Type을_이미지로_속여도_실제_내용이_이미지가_아니면_업로드하지_않는다() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "fake.png",
+                "image/png",
+                "<script>alert(1)</script>".getBytes()
+        );
+
+        ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
+
+        assertThat(exception.getMessage()).isEqualTo(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message());
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
 
     @Test
