@@ -1,8 +1,10 @@
 package com.valanse.valanse.controller;
 
 import com.valanse.valanse.common.api.ApiException;
+import com.valanse.valanse.common.auth.AdminLoginRateLimiter;
 import com.valanse.valanse.common.auth.JwtTokenProvider;
 import com.valanse.valanse.common.message.AuthErrorMessage;
+import com.valanse.valanse.common.util.AnonymousRequestUtils;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.Role;
 import com.valanse.valanse.domain.enums.SocialType;
@@ -21,6 +23,7 @@ import com.valanse.valanse.service.RefreshTokenService.RefreshTokenServiceImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +50,7 @@ public class AuthController {
     private final JwtTokenProvider jwtTokenProvider;
     private final KakaoServiceImpl kakaoService;
     private final AppleService appleService;
+    private final AdminLoginRateLimiter adminLoginRateLimiter;
 
     @Value("${jwt.refresh-token-expiration}")
     private int refreshTokenExpirationMinutes;
@@ -76,11 +80,21 @@ public class AuthController {
     }
 
     @PostMapping("/admin/login")
-    @Operation(summary = "관리자 로그인", description = "CMS 관리자 계정으로 로그인하고 ADMIN 권한 JWT를 발급합니다.")
-    public ResponseEntity<Map<String, Object>> adminLogin(@RequestBody AdminLoginRequest request) {
+    @Operation(summary = "관리자 로그인", description = "CMS 관리자 계정으로 로그인하고 ADMIN 권한 JWT를 발급합니다. 같은 IP에서 로그인에 반복 실패하면 일시적으로 차단됩니다.")
+    public ResponseEntity<Map<String, Object>> adminLogin(
+            @RequestBody AdminLoginRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String clientIp = AnonymousRequestUtils.clientIp(httpRequest);
+        if (adminLoginRateLimiter.isBlocked(clientIp)) {
+            throw new ApiException(AuthErrorMessage.ADMIN_LOGIN_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
+        }
+
         if (!adminUsername.equals(request.getUsername()) || !adminPassword.equals(request.getPassword())) {
+            adminLoginRateLimiter.recordFailure(clientIp);
             throw new ApiException(AuthErrorMessage.ADMIN_ONLY.message(), HttpStatus.UNAUTHORIZED);
         }
+        adminLoginRateLimiter.reset(clientIp);
 
         Map<String, String> jwtToken = jwtTokenProvider.createTokenPair(
                 0L,
