@@ -15,10 +15,16 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -37,13 +43,16 @@ public class R2StorageService implements StorageService {
             "image/webp",
             "image/gif"
     );
-    private static final int SIGNATURE_READ_LENGTH = 12;
-    private static final byte[] PNG_SIGNATURE = {
-            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
-    };
-    private static final byte[] GIF_SIGNATURE = {0x47, 0x49, 0x46, 0x38};
+    private static final int WEBP_SIGNATURE_LENGTH = 16;
     private static final byte[] RIFF_SIGNATURE = {0x52, 0x49, 0x46, 0x46};
     private static final byte[] WEBP_SIGNATURE = {0x57, 0x45, 0x42, 0x50};
+    private static final Set<String> WEBP_CHUNK_TYPES = Set.of("VP8 ", "VP8L", "VP8X");
+    private static final Map<String, String> IMAGEIO_FORMAT_TO_CONTENT_TYPE = Map.of(
+            "jpeg", "image/jpeg",
+            "jpg", "image/jpeg",
+            "png", "image/png",
+            "gif", "image/gif"
+    );
 
     private final S3Client s3Client;
     private final R2Properties properties;
@@ -120,53 +129,87 @@ public class R2StorageService implements StorageService {
             throw new ApiException(StorageErrorMessage.IMAGE_SIZE_EXCEEDED.message(), HttpStatus.BAD_REQUEST);
         }
 
-        if (!ALLOWED_IMAGE_TYPES.contains(file.getContentType())) {
+        String contentType = file.getContentType();
+        if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
             throw new ApiException(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
 
-        if (!hasValidImageSignature(file)) {
+        if (!matchesDeclaredContentType(file, contentType)) {
             throw new ApiException(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
     }
 
     /**
-     * 파일 맨 앞부분의 매직바이트(파일 시그니처)를 읽어 클라이언트가 보낸 Content-Type과
-     * 무관하게 실제 내용이 허용된 이미지 포맷인지 검증하는 메서드입니다.
+     * 실제 파일 내용이 선언한 Content-Type과 같은 포맷으로 디코딩되는지 검증하는 메서드입니다.
+     * jpg/png/gif는 ImageIO로 실제 디코딩까지 확인합니다. webp는 JDK 표준 ImageIO가 디코딩을
+     * 지원하지 않아 매직바이트(RIFF/WEBP 시그니처 + 서브청크 타입)까지만 확인합니다.
+     *
+     * @MX:DEBT: webp는 실제 디코딩이 아닌 매직바이트·서브청크 타입 확인까지만 수행
+     * @MX:CEILING: RIFF/WEBP 헤더와 VP8/VP8L/VP8X 서브청크가 모두 일치하는 범위까지만 안전
+     * @MX:UPGRADE: webp 디코더 의존성(예: TwelveMonkeys ImageIO WebP 플러그인)이 추가되면
+     *              jpg/png/gif와 동일하게 실제 디코딩 검증으로 올릴 것
      */
-    private boolean hasValidImageSignature(MultipartFile file) {
-        byte[] header;
-        try (InputStream inputStream = file.getInputStream()) {
-            header = inputStream.readNBytes(SIGNATURE_READ_LENGTH);
+    private boolean matchesDeclaredContentType(MultipartFile file, String contentType) {
+        if ("image/webp".equals(contentType)) {
+            return hasValidWebpSignature(file);
+        }
+        return isDecodableAs(file, contentType);
+    }
+
+    private boolean isDecodableAs(MultipartFile file, String contentType) {
+        try (InputStream inputStream = file.getInputStream();
+             ImageInputStream imageInputStream = ImageIO.createImageInputStream(inputStream)) {
+            if (imageInputStream == null) {
+                return false;
+            }
+
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
+            while (readers.hasNext()) {
+                ImageReader reader = readers.next();
+                try {
+                    String detectedContentType = IMAGEIO_FORMAT_TO_CONTENT_TYPE.get(
+                            reader.getFormatName().toLowerCase(Locale.ROOT)
+                    );
+                    if (!contentType.equals(detectedContentType)) {
+                        continue;
+                    }
+                    reader.setInput(imageInputStream, true, true);
+                    return reader.read(0) != null;
+                } catch (IOException e) {
+                    return false;
+                } finally {
+                    reader.dispose();
+                }
+            }
         } catch (IOException e) {
             throw new ApiException(StorageErrorMessage.IMAGE_FILE_READ_FAILED.message(), HttpStatus.BAD_REQUEST);
         }
 
-        return startsWith(header, PNG_SIGNATURE)
-                || startsWith(header, GIF_SIGNATURE)
-                || isJpeg(header)
-                || isWebp(header);
+        return false;
     }
 
-    private boolean isJpeg(byte[] header) {
-        return header.length >= 3
-                && (header[0] & 0xFF) == 0xFF
-                && (header[1] & 0xFF) == 0xD8
-                && (header[2] & 0xFF) == 0xFF;
-    }
+    private boolean hasValidWebpSignature(MultipartFile file) {
+        byte[] header;
+        try (InputStream inputStream = file.getInputStream()) {
+            header = inputStream.readNBytes(WEBP_SIGNATURE_LENGTH);
+        } catch (IOException e) {
+            throw new ApiException(StorageErrorMessage.IMAGE_FILE_READ_FAILED.message(), HttpStatus.BAD_REQUEST);
+        }
 
-    private boolean isWebp(byte[] header) {
-        return header.length >= SIGNATURE_READ_LENGTH
-                && startsWith(header, RIFF_SIGNATURE)
-                && header[8] == WEBP_SIGNATURE[0]
-                && header[9] == WEBP_SIGNATURE[1]
-                && header[10] == WEBP_SIGNATURE[2]
-                && header[11] == WEBP_SIGNATURE[3];
+        if (header.length < WEBP_SIGNATURE_LENGTH || !startsWith(header, RIFF_SIGNATURE)) {
+            return false;
+        }
+        for (int i = 0; i < WEBP_SIGNATURE.length; i++) {
+            if (header[8 + i] != WEBP_SIGNATURE[i]) {
+                return false;
+            }
+        }
+
+        String chunkType = new String(header, 12, 4, StandardCharsets.US_ASCII);
+        return WEBP_CHUNK_TYPES.contains(chunkType);
     }
 
     private boolean startsWith(byte[] header, byte[] signature) {
-        if (header.length < signature.length) {
-            return false;
-        }
         for (int i = 0; i < signature.length; i++) {
             if (header[i] != signature[i]) {
                 return false;
