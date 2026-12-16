@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -119,12 +120,12 @@ class R2StorageServiceTest {
     }
 
     @Test
-    void webp_시그니처와_서브청크가_올바르면_업로드한다() {
+    void webp_시그니처와_서브청크와_크기가_모두_올바르면_업로드한다() {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "sample.webp",
                 "image/webp",
-                webpBytes("VP8 ")
+                webpBytes("VP8 ", 24, null)
         );
 
         String imageUrl = storageService.uploadImage(file, "images");
@@ -139,12 +140,42 @@ class R2StorageServiceTest {
                 "file",
                 "fake.webp",
                 "image/webp",
-                webpBytes("XXXX")
+                webpBytes("XXXX", 24, null)
         );
 
         ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
 
         assertThat(exception.getMessage()).isEqualTo(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message());
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    @Test
+    void webp_RIFF_크기가_실제_파일_크기와_다르면_업로드하지_않는다() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "fake.webp",
+                "image/webp",
+                webpBytes("VP8 ", 16, 0)
+        );
+
+        ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
+
+        assertThat(exception.getMessage()).isEqualTo(StorageErrorMessage.IMAGE_CONTENT_TYPE_INVALID.message());
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    @Test
+    void 선언된_해상도가_상한을_넘으면_디코딩하지_않고_업로드하지_않는다() throws IOException {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "huge.png",
+                "image/png",
+                pngWithClaimedDimensions(50_000, 50_000)
+        );
+
+        ApiException exception = assertThrows(ApiException.class, () -> storageService.uploadImage(file, "images"));
+
+        assertThat(exception.getMessage()).isEqualTo(StorageErrorMessage.IMAGE_DIMENSION_EXCEEDED.message());
         verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
 
@@ -188,12 +219,67 @@ class R2StorageServiceTest {
         }
     }
 
-    private byte[] webpBytes(String chunkType) {
-        byte[] header = new byte[16];
-        System.arraycopy(new byte[]{0x52, 0x49, 0x46, 0x46}, 0, header, 0, 4); // RIFF
-        System.arraycopy(new byte[]{0x00, 0x00, 0x00, 0x00}, 0, header, 4, 4); // size (무시됨)
-        System.arraycopy(new byte[]{0x57, 0x45, 0x42, 0x50}, 0, header, 8, 4); // WEBP
-        System.arraycopy(chunkType.getBytes(StandardCharsets.US_ASCII), 0, header, 12, 4);
-        return header;
+    /**
+     * totalLength 길이의 webp 바이트 배열을 만든다. declaredSizeOverride가 null이면 RIFF
+     * 크기 필드를 totalLength - 8(올바른 값)로 채우고, 값이 주어지면 그 값을 그대로 써서
+     * 실제 파일 크기와 다른 RIFF 크기를 의도적으로 재현할 수 있게 한다.
+     */
+    private byte[] webpBytes(String chunkType, int totalLength, Integer declaredSizeOverride) {
+        byte[] data = new byte[totalLength];
+        data[0] = 0x52;
+        data[1] = 0x49;
+        data[2] = 0x46;
+        data[3] = 0x46; // RIFF
+
+        int declaredSize = declaredSizeOverride != null ? declaredSizeOverride : totalLength - 8;
+        data[4] = (byte) (declaredSize & 0xFF);
+        data[5] = (byte) ((declaredSize >> 8) & 0xFF);
+        data[6] = (byte) ((declaredSize >> 16) & 0xFF);
+        data[7] = (byte) ((declaredSize >> 24) & 0xFF);
+
+        data[8] = 0x57;
+        data[9] = 0x45;
+        data[10] = 0x42;
+        data[11] = 0x50; // WEBP
+
+        System.arraycopy(chunkType.getBytes(StandardCharsets.US_ASCII), 0, data, 12, 4);
+        return data;
+    }
+
+    /**
+     * IHDR에 width/height만 크게 선언하고 IDAT 없이 IEND로 끝나는 PNG를 만든다.
+     * 헤더만으로 가로·세로를 읽는 getWidth()/getHeight()는 성공하지만, 실제 픽셀
+     * 디코딩(read)은 하지 않고도 해상도 상한 검사를 재현할 수 있게 해준다.
+     */
+    private byte[] pngWithClaimedDimensions(int width, int height) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        output.write(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+
+        ByteArrayOutputStream ihdrData = new ByteArrayOutputStream();
+        ihdrData.write(intToBytesBE(width));
+        ihdrData.write(intToBytesBE(height));
+        ihdrData.write(new byte[]{8, 2, 0, 0, 0}); // bitDepth=8, colorType=2(RGB), compression/filter/interlace=0
+        writeChunk(output, "IHDR", ihdrData.toByteArray());
+
+        writeChunk(output, "IEND", new byte[0]);
+        return output.toByteArray();
+    }
+
+    private void writeChunk(ByteArrayOutputStream output, String type, byte[] data) throws IOException {
+        byte[] typeBytes = type.getBytes(StandardCharsets.US_ASCII);
+        CRC32 crc = new CRC32();
+        crc.update(typeBytes);
+        crc.update(data);
+
+        output.write(intToBytesBE(data.length));
+        output.write(typeBytes);
+        output.write(data);
+        output.write(intToBytesBE((int) crc.getValue()));
+    }
+
+    private byte[] intToBytesBE(int value) {
+        return new byte[]{
+                (byte) (value >> 24), (byte) (value >> 16), (byte) (value >> 8), (byte) value
+        };
     }
 }

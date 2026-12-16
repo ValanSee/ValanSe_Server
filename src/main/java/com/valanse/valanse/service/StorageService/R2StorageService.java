@@ -43,6 +43,7 @@ public class R2StorageService implements StorageService {
             "image/webp",
             "image/gif"
     );
+    private static final long MAX_IMAGE_PIXELS = 4096L * 4096L;
     private static final int WEBP_SIGNATURE_LENGTH = 16;
     private static final byte[] RIFF_SIGNATURE = {0x52, 0x49, 0x46, 0x46};
     private static final byte[] WEBP_SIGNATURE = {0x57, 0x45, 0x42, 0x50};
@@ -141,11 +142,13 @@ public class R2StorageService implements StorageService {
 
     /**
      * 실제 파일 내용이 선언한 Content-Type과 같은 포맷으로 디코딩되는지 검증하는 메서드입니다.
-     * jpg/png/gif는 ImageIO로 실제 디코딩까지 확인합니다. webp는 JDK 표준 ImageIO가 디코딩을
-     * 지원하지 않아 매직바이트(RIFF/WEBP 시그니처 + 서브청크 타입)까지만 확인합니다.
+     * jpg/png/gif는 ImageIO로 해상도 확인 후 실제 디코딩까지 확인합니다. webp는 JDK 표준
+     * ImageIO가 디코딩을 지원하지 않아 매직바이트(RIFF/WEBP 시그니처 + 서브청크 타입)와
+     * RIFF 헤더에 적힌 전체 크기가 실제 파일 크기와 일치하는지까지만 확인합니다.
      *
-     * @MX:DEBT: webp는 실제 디코딩이 아닌 매직바이트·서브청크 타입 확인까지만 수행
-     * @MX:CEILING: RIFF/WEBP 헤더와 VP8/VP8L/VP8X 서브청크가 모두 일치하는 범위까지만 안전
+     * @MX:DEBT: webp는 실제 디코딩이 아닌 매직바이트·크기·서브청크 타입 확인까지만 수행
+     * @MX:CEILING: RIFF/WEBP 헤더, 선언된 전체 크기, VP8/VP8L/VP8X 서브청크가 모두 일치하는
+     *              범위까지만 안전 — 서브청크 내부 데이터 자체의 유효성은 보장하지 않음
      * @MX:UPGRADE: webp 디코더 의존성(예: TwelveMonkeys ImageIO WebP 플러그인)이 추가되면
      *              jpg/png/gif와 동일하게 실제 디코딩 검증으로 올릴 것
      */
@@ -174,6 +177,14 @@ public class R2StorageService implements StorageService {
                         continue;
                     }
                     reader.setInput(imageInputStream, true, true);
+
+                    long pixelCount = (long) reader.getWidth(0) * (long) reader.getHeight(0);
+                    if (pixelCount > MAX_IMAGE_PIXELS) {
+                        throw new ApiException(
+                                StorageErrorMessage.IMAGE_DIMENSION_EXCEEDED.message(), HttpStatus.BAD_REQUEST
+                        );
+                    }
+
                     return reader.read(0) != null;
                 } catch (IOException e) {
                     return false;
@@ -199,6 +210,15 @@ public class R2StorageService implements StorageService {
         if (header.length < WEBP_SIGNATURE_LENGTH || !startsWith(header, RIFF_SIGNATURE)) {
             return false;
         }
+
+        long declaredFileSize = ((header[4] & 0xFFL))
+                | ((header[5] & 0xFFL) << 8)
+                | ((header[6] & 0xFFL) << 16)
+                | ((header[7] & 0xFFL) << 24);
+        if (declaredFileSize + 8 != file.getSize()) {
+            return false;
+        }
+
         for (int i = 0; i < WEBP_SIGNATURE.length; i++) {
             if (header[8 + i] != WEBP_SIGNATURE[i]) {
                 return false;
