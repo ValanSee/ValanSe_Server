@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.valanse.valanse.common.auth.AdminLoginRateLimiter;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.dto.Login.AccessTokenDto;
@@ -23,6 +24,7 @@ import com.valanse.valanse.service.RefreshTokenService.RefreshTokenServiceImpl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +53,11 @@ class AuthControllerTest {
     @Autowired
     private MemberRepository memberRepository;
 
+    // 실제 Redis 연결 없이 컨트롤러의 rate limiter 연결 로직만 검증한다.
+    // (Redis 카운팅 자체는 AdminLoginRateLimiterTest 에서 가짜 Redis로 검증한다.)
+    @MockBean
+    private AdminLoginRateLimiter adminLoginRateLimiter;
+
     @Test
     @DisplayName("관리자 계정으로 로그인하면 ADMIN 토큰을 발급한다")
     void adminLogin_ValidCredentials_ReturnsAdminToken() throws Exception {
@@ -67,10 +74,12 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.accessToken").value(not(blankOrNullString())))
                 .andExpect(jsonPath("$.refreshToken").value(not(blankOrNullString())));
+
+        verify(adminLoginRateLimiter).reset(anyString());
     }
 
     @Test
-    @DisplayName("관리자 로그인 정보가 틀리면 401을 반환한다")
+    @DisplayName("관리자 로그인 정보가 틀리면 401을 반환하고 실패를 기록한다")
     void adminLogin_InvalidCredentials_ReturnsUnauthorized() throws Exception {
         mockMvc.perform(post("/auth/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -81,6 +90,27 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isUnauthorized());
+
+        verify(adminLoginRateLimiter).recordFailure(anyString());
+    }
+
+    @Test
+    @DisplayName("같은 IP가 이미 차단된 상태면 올바른 비밀번호로도 429를 반환한다")
+    void adminLogin_Blocked_ReturnsTooManyRequests() throws Exception {
+        when(adminLoginRateLimiter.isBlocked(anyString())).thenReturn(true);
+
+        mockMvc.perform(post("/auth/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "admin",
+                                  "password": "admin"
+                                }
+                                """))
+                .andExpect(status().isTooManyRequests());
+
+        verify(adminLoginRateLimiter, never()).recordFailure(anyString());
+        verify(adminLoginRateLimiter, never()).reset(anyString());
     }
 
     @Test
