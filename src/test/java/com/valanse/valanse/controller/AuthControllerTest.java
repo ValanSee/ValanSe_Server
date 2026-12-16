@@ -1,6 +1,5 @@
 package com.valanse.valanse.controller;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +24,7 @@ import com.valanse.valanse.service.RefreshTokenService.RefreshTokenServiceImpl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,16 +53,10 @@ class AuthControllerTest {
     @Autowired
     private MemberRepository memberRepository;
 
-    @Autowired
+    // 실제 Redis 연결 없이 컨트롤러의 rate limiter 연결 로직만 검증한다.
+    // (Redis 카운팅 자체는 AdminLoginRateLimiterTest 에서 가짜 Redis로 검증한다.)
+    @MockBean
     private AdminLoginRateLimiter adminLoginRateLimiter;
-
-    // MockMvc 기본 요청의 remoteAddr. 테스트 간 실패 카운트가 섞이지 않도록 매번 초기화한다.
-    private static final String TEST_CLIENT_IP = "127.0.0.1";
-
-    @BeforeEach
-    void resetAdminLoginRateLimit() {
-        adminLoginRateLimiter.reset(TEST_CLIENT_IP);
-    }
 
     @Test
     @DisplayName("관리자 계정으로 로그인하면 ADMIN 토큰을 발급한다")
@@ -80,10 +74,12 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.accessToken").value(not(blankOrNullString())))
                 .andExpect(jsonPath("$.refreshToken").value(not(blankOrNullString())));
+
+        verify(adminLoginRateLimiter).reset(anyString());
     }
 
     @Test
-    @DisplayName("관리자 로그인 정보가 틀리면 401을 반환한다")
+    @DisplayName("관리자 로그인 정보가 틀리면 401을 반환하고 실패를 기록한다")
     void adminLogin_InvalidCredentials_ReturnsUnauthorized() throws Exception {
         mockMvc.perform(post("/auth/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -94,22 +90,14 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isUnauthorized());
+
+        verify(adminLoginRateLimiter).recordFailure(anyString());
     }
 
     @Test
-    @DisplayName("관리자 로그인에 5회 연속 실패하면 같은 IP는 올바른 비밀번호로도 429로 차단된다")
-    void adminLogin_FiveConsecutiveFailures_BlocksEvenValidCredentials() throws Exception {
-        for (int i = 0; i < 5; i++) {
-            mockMvc.perform(post("/auth/admin/login")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("""
-                                    {
-                                      "username": "admin",
-                                      "password": "wrong"
-                                    }
-                                    """))
-                    .andExpect(status().isUnauthorized());
-        }
+    @DisplayName("같은 IP가 이미 차단된 상태면 올바른 비밀번호로도 429를 반환한다")
+    void adminLogin_Blocked_ReturnsTooManyRequests() throws Exception {
+        when(adminLoginRateLimiter.isBlocked(anyString())).thenReturn(true);
 
         mockMvc.perform(post("/auth/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -120,6 +108,9 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isTooManyRequests());
+
+        verify(adminLoginRateLimiter, never()).recordFailure(anyString());
+        verify(adminLoginRateLimiter, never()).reset(anyString());
     }
 
     @Test
