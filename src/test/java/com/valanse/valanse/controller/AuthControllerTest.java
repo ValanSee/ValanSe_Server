@@ -1,5 +1,6 @@
 package com.valanse.valanse.controller;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.valanse.valanse.common.auth.AdminLoginRateLimiter;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.dto.Login.AccessTokenDto;
@@ -51,6 +53,17 @@ class AuthControllerTest {
     @Autowired
     private MemberRepository memberRepository;
 
+    @Autowired
+    private AdminLoginRateLimiter adminLoginRateLimiter;
+
+    // MockMvc 기본 요청의 remoteAddr. 테스트 간 실패 카운트가 섞이지 않도록 매번 초기화한다.
+    private static final String TEST_CLIENT_IP = "127.0.0.1";
+
+    @BeforeEach
+    void resetAdminLoginRateLimit() {
+        adminLoginRateLimiter.reset(TEST_CLIENT_IP);
+    }
+
     @Test
     @DisplayName("관리자 계정으로 로그인하면 ADMIN 토큰을 발급한다")
     void adminLogin_ValidCredentials_ReturnsAdminToken() throws Exception {
@@ -81,6 +94,32 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("관리자 로그인에 5회 연속 실패하면 같은 IP는 올바른 비밀번호로도 429로 차단된다")
+    void adminLogin_FiveConsecutiveFailures_BlocksEvenValidCredentials() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/auth/admin/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "username": "admin",
+                                      "password": "wrong"
+                                    }
+                                    """))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        mockMvc.perform(post("/auth/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "admin",
+                                  "password": "admin"
+                                }
+                                """))
+                .andExpect(status().isTooManyRequests());
     }
 
     @Test
