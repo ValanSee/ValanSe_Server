@@ -3,6 +3,7 @@ package com.valanse.valanse.controller;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.auth.AdminLoginRateLimiter;
 import com.valanse.valanse.common.auth.JwtTokenProvider;
+import com.valanse.valanse.common.config.AdminProperties;
 import com.valanse.valanse.common.message.AuthErrorMessage;
 import com.valanse.valanse.common.util.AnonymousRequestUtils;
 import com.valanse.valanse.domain.Member;
@@ -51,6 +52,7 @@ public class AuthController {
     private final KakaoServiceImpl kakaoService;
     private final AppleService appleService;
     private final AdminLoginRateLimiter adminLoginRateLimiter;
+    private final AdminProperties adminProperties;
 
     @Value("${jwt.refresh-token-expiration}")
     private int refreshTokenExpirationMinutes;
@@ -60,12 +62,6 @@ public class AuthController {
 
     @Value("${jwt.admin-refresh-token-expiration}")
     private int adminRefreshTokenExpirationMinutes;
-
-    @Value("${admin.username:admin}")
-    private String adminUsername;
-
-    @Value("${admin.password:admin}")
-    private String adminPassword;
 
     private long refreshTokenExpirationMillis;
     private long adminRefreshTokenExpirationMillis;
@@ -90,7 +86,8 @@ public class AuthController {
             throw new ApiException(AuthErrorMessage.ADMIN_LOGIN_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
         }
 
-        if (!adminUsername.equals(request.getUsername()) || !adminPassword.equals(request.getPassword())) {
+        if (!adminProperties.getUsername().equals(request.getUsername())
+                || !adminProperties.getPassword().equals(request.getPassword())) {
             adminLoginRateLimiter.recordFailure(clientIp);
             throw new ApiException(AuthErrorMessage.ADMIN_ONLY.message(), HttpStatus.UNAUTHORIZED);
         }
