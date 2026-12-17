@@ -213,8 +213,16 @@ public class ContentSeedCandidateQueryService {
         // leftJoin을 선언하고, 아래 모든 member 참조를 그 조인 별칭으로 통일해야 한다.
         BooleanBuilder where = new BooleanBuilder();
         if (applyRecencyLimit) {
-            LocalDateTime since = LocalDateTime.now(clock).minusDays(properties.getTargetVoteLookbackDays());
-            where.and(vote.createdAt.goe(since));
+            // vote.createdAt은 UTC로 저장되는데(감사 필드) clock은 Asia/Seoul(KST, UTC+9)이다.
+            // KST 기준 now를 변환 없이 그대로 UTC 컬럼과 비교하면 경계가 9시간 이르게(더
+            // 타이트하게) 잡혀, 그 사이에 생성된 글이 범위 밖으로 밀려난다(#394) -
+            // findPostsCreatedToday()와 동일하게 반드시 UTC로 변환해야 한다.
+            LocalDateTime sinceUtc = LocalDateTime.now(clock)
+                    .atZone(clock.getZone())
+                    .withZoneSameInstant(ZoneOffset.UTC)
+                    .toLocalDateTime()
+                    .minusDays(properties.getTargetVoteLookbackDays());
+            where.and(vote.createdAt.goe(sinceUtc));
         }
         where.and(member.isNull().or(member.id.ne(botMemberId)));
 
