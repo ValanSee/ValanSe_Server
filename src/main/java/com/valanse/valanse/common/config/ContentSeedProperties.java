@@ -1,5 +1,6 @@
 package com.valanse.valanse.common.config;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -66,6 +67,7 @@ public class ContentSeedProperties {
 
     private String frontendBaseUrl = "";
 
+    @Valid
     private final Pricing pricing = new Pricing();
 
     public boolean isEnabled() {
