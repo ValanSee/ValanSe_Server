@@ -188,7 +188,7 @@ class BotAccountSelectorTest {
         assertThat(socialIds(assignments)).doesNotHaveDuplicates();
     }
 
-    // AC-004: 봇 5명 / 댓글 15건이면 봇별 정확히 3건.
+    // AC-004: 봇 5명 / 배정 15건(봇 수의 배수)이면 봇별 정확히 3건.
     @Test
     void 배정_수가_봇_수의_배수면_봇별_같은_건수를_배정한다() {
         when(memberRepository.findByIsBotTrueAndDeletedAtIsNullOrderByIdAsc()).thenReturn(fiveBots());

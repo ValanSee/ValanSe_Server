@@ -81,7 +81,7 @@ public class BotAccountSelector {
     // assignmentCount건에 돌려 배정"하는 경로를 따로 둔다.
     //
     // 섞은 순열을 순회하며 배정하므로 배정 수가 봇 수의 배수면 봇별 건수가 정확히 같고
-    // (봇 5명 / 게시글 5건 → 1건, 댓글 15건 → 3건), 배수가 아니면 건수 차이가 최대 1로
+    // (봇 5명 / 게시글 5건 → 1건, 댓글 10건 → 2건), 배수가 아니면 건수 차이가 최대 1로
     // 묶인다("가능한 한 균형" - spec.md §4 Out of Scope). 주차마다 순열이 달라지므로
     // 배정 순서가 고정되지 않는다(AC-004).
     public List<Member> assignBotsEvenly(int assignmentCount) {

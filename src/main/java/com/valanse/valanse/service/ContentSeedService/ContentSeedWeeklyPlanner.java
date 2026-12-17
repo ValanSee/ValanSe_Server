@@ -28,7 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 주 1회 그 주의 콘텐츠 시드 실행 계획 20행(게시글 5 + 댓글 15)을 미리 깔아 두는 계획 생성기입니다(SPEC-CONTENT-361 M3 / D6).
+ * 주 1회 그 주의 콘텐츠 시드 실행 계획 15행(게시글 5 + 댓글 10)을 미리 깔아 두는 계획 생성기입니다(SPEC-CONTENT-361 M3 / D6).
  * 콘텐츠는 여기서 생성하지 않습니다 - 각 행의 예약 시각이 지나면 {@link ContentSeedDispatcher} 가 한 틱에 1건씩 집어 처리합니다.
  *
  * <p>호출자({@link ContentSeedScheduler})가 기존 cron 자리(월 04:00 Asia/Seoul)와 기존 ShedLock 락
@@ -41,7 +41,11 @@ import java.util.UUID;
 public class ContentSeedWeeklyPlanner {
 
     static final int POST_COUNT = 5;
-    static final int COMMENT_COUNT = 15;
+
+    // 게시글 5건 × 글당 봇 댓글 상한(maxCommentsPerVote=2)이 이번 주 신규 글 기준
+    // 보장 가능한 상한(10)이다. 과거에는 15였으나, 후보가 그 상한을 넘지 못해 매주
+    // 일부 댓글 실행 행이 FAILED로 끝났다(#394). 상한에 맞춰 목표를 낮춘다.
+    static final int COMMENT_COUNT = 10;
 
     /** 하루의 마지막 배정 가능 분. 날짜 경계를 넘지 않도록 23:59로 고정합니다. */
     private static final LocalTime LAST_SLOT_OF_DAY = LocalTime.of(23, 59);
