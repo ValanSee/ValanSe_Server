@@ -75,15 +75,15 @@ class ContentSeedWeeklyPlannerTest {
     }
 
     @Test
-    @DisplayName("게시글 5건 + 댓글 15건이 각각 독립된 실행 행 20개로 저장된다 (AC-001)")
-    void plan_Saves20IndependentRows() {
+    @DisplayName("게시글 5건 + 댓글 10건이 각각 독립된 실행 행 15개로 저장된다 (AC-001)")
+    void plan_Saves15IndependentRows() {
         planner.plan(MONDAY_0400);
 
         List<ContentSeedExecution> rows = capturedRows();
-        assertThat(rows).hasSize(20);
+        assertThat(rows).hasSize(15);
         assertThat(countByType(rows))
                 .containsEntry(ContentSeedExecutionType.POST, 5L)
-                .containsEntry(ContentSeedExecutionType.COMMENT, 15L);
+                .containsEntry(ContentSeedExecutionType.COMMENT, 10L);
         assertThat(rows).allSatisfy(row -> {
             assertThat(row.getWeekStart()).isEqualTo(WEEK_START);
             assertThat(row.getStatus()).isEqualTo(ContentSeedExecutionStatus.PENDING);
@@ -97,7 +97,7 @@ class ContentSeedWeeklyPlannerTest {
         planner.plan(MONDAY_0400);
 
         List<ContentSeedExecution> rows = capturedRows();
-        assertThat(rows).hasSize(20);
+        assertThat(rows).hasSize(15);
         assertThat(rows)
                 .as("계획 생성 시각(%s) 이전·동일 슬롯은 디스패처 첫 틱에 즉시 집혀 분산이 깨진다", MONDAY_0400)
                 .allSatisfy(row -> assertThat(row.getScheduledAt()).isAfter(MONDAY_0400));
@@ -115,7 +115,7 @@ class ContentSeedWeeklyPlannerTest {
     }
 
     @Test
-    @DisplayName("게시글 5건의 날짜가 서로 모두 다르고 댓글 15건은 서로 다른 날짜 3개 이상에 분산된다 (AC-002)")
+    @DisplayName("게시글 5건의 날짜가 서로 모두 다르고 댓글 10건은 서로 다른 날짜 3개 이상에 분산된다 (AC-002)")
     void plan_SpreadsPostsOnDistinctDatesAndCommentsOverAtLeastThreeDates() {
         planner.plan(MONDAY_0400);
 
@@ -124,7 +124,7 @@ class ContentSeedWeeklyPlannerTest {
                 .as("게시글 5건의 scheduled_at 날짜는 서로 모두 달라야 한다")
                 .isEqualTo(5);
         assertThat(distinctDateCount(rows, ContentSeedExecutionType.COMMENT))
-                .as("댓글 15건이 어느 한 날짜에 전부 몰리면 안 된다")
+                .as("댓글 10건이 어느 한 날짜에 전부 몰리면 안 된다")
                 .isGreaterThanOrEqualTo(3);
     }
 
@@ -139,7 +139,7 @@ class ContentSeedWeeklyPlannerTest {
         planner.plan(MONDAY_0400.plusMinutes(5));
 
         verify(executionRepository, times(1)).saveAll(any());
-        assertThat(firstRun).hasSize(20);
+        assertThat(firstRun).hasSize(15);
     }
 
     @Test
@@ -158,14 +158,14 @@ class ContentSeedWeeklyPlannerTest {
     }
 
     @Test
-    @DisplayName("활성 봇 5명이면 게시글은 봇별 1건, 댓글은 봇별 3건 배정된다 (AC-004)")
-    void plan_AssignsOnePostAndThreeCommentsPerBot() {
+    @DisplayName("활성 봇 5명이면 게시글은 봇별 1건, 댓글은 봇별 2건 배정된다 (AC-004)")
+    void plan_AssignsOnePostAndTwoCommentsPerBot() {
         planner.plan(MONDAY_0400);
 
         List<ContentSeedExecution> rows = capturedRows();
         assertThat(countByBot(rows, ContentSeedExecutionType.POST).values()).containsOnly(1L);
         assertThat(countByBot(rows, ContentSeedExecutionType.POST)).hasSize(5);
-        assertThat(countByBot(rows, ContentSeedExecutionType.COMMENT).values()).containsOnly(3L);
+        assertThat(countByBot(rows, ContentSeedExecutionType.COMMENT).values()).containsOnly(2L);
         assertThat(countByBot(rows, ContentSeedExecutionType.COMMENT)).hasSize(5);
     }
 

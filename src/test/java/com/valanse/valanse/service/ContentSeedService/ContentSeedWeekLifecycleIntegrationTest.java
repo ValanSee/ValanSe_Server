@@ -96,7 +96,7 @@ class ContentSeedWeekLifecycleIntegrationTest {
         saveBots(5);
         planner.plan(THIS_MONDAY_0400);
         Map<Long, String> before = planSnapshot();
-        assertThat(before).hasSize(20);
+        assertThat(before).hasSize(15);
 
         // 재기동이나 중복 발화로 계획 생성기가 그 주에 다시 기동한 상황.
         planner.plan(THIS_MONDAY_0400.plusHours(3));
@@ -104,11 +104,11 @@ class ContentSeedWeekLifecycleIntegrationTest {
         assertThat(planSnapshot())
                 .as("예약 시각과 담당 봇이 다시 추첨되면 이미 처리된 건과 계획이 어긋난다")
                 .isEqualTo(before);
-        assertThat(executionRepository.count()).isEqualTo(20);
+        assertThat(executionRepository.count()).isEqualTo(15);
     }
 
     @Test
-    @DisplayName("밀린 건이 20건이어도 디스패처는 한 틱에 1건씩만 집는다 (AC-009 a 통합)")
+    @DisplayName("밀린 건이 15건이어도 디스패처는 한 틱에 1건씩만 집는다 (AC-009 a 통합)")
     void dispatcher_ProcessesOverdueRowsOneAtATimeAcrossSuccessiveTicks() {
         saveBots(5);
         planner.plan(THIS_MONDAY_0400);
@@ -128,7 +128,7 @@ class ContentSeedWeekLifecycleIntegrationTest {
                 .doesNotHaveDuplicates();
         // 스텁 러너는 완료 전이를 하지 않으므로 집힌 행은 RUNNING 으로 남고, 나머지는 손대지 않은 PENDING 이다.
         assertThat(countByStatus(ContentSeedExecutionStatus.RUNNING)).isEqualTo(3);
-        assertThat(countByStatus(ContentSeedExecutionStatus.PENDING)).isEqualTo(17);
+        assertThat(countByStatus(ContentSeedExecutionStatus.PENDING)).isEqualTo(12);
     }
 
     @Test
