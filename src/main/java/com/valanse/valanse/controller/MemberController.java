@@ -3,6 +3,7 @@ package com.valanse.valanse.controller;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.message.MemberErrorMessage;
+import com.valanse.valanse.dto.Member.MemberActivitySummaryResponse;
 import com.valanse.valanse.dto.MemberBlock.MemberBlockListResponse;
 import com.valanse.valanse.dto.MemberBlock.MemberBlockStatusResponse;
 import com.valanse.valanse.dto.MemberProfile.MemberMyPageResponse;
@@ -19,6 +20,7 @@ import com.valanse.valanse.dto.Title.TitleListResponse;
 import com.valanse.valanse.dto.Title.TitlePurchaseResponse;
 import com.valanse.valanse.dto.Title.TitleUpdateRequest;
 import com.valanse.valanse.dto.Title.TitleUpdateResponse;
+import com.valanse.valanse.service.MemberActivitySummaryService.MemberActivitySummaryService;
 import com.valanse.valanse.service.MemberBlockService.MemberBlockService;
 import com.valanse.valanse.service.MemberProfileService.MemberProfileService;
 import com.valanse.valanse.service.PointService.PointService;
@@ -51,6 +53,7 @@ public class MemberController {
     private final PointService pointService;
     private final TitleService titleService;
     private final MemberBlockService memberBlockService;
+    private final MemberActivitySummaryService memberActivitySummaryService;
 
     @Operation(
             summary = "회원 프로필 정보 저장",
@@ -300,5 +303,21 @@ public class MemberController {
     public ResponseEntity<MemberBlockListResponse> getBlocks() {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
         return ResponseEntity.ok(memberBlockService.getBlocks(userId));
+    }
+
+    @Operation(
+            summary = "마이 화면 활동 개수 통합 조회",
+            description = "내가 만든 게임 수, 투표한 게임 수(게임당 1건, 소프트 삭제·차단 작성자 제외), " +
+                    "작성한 댓글 수(대댓글 포함, 소프트 삭제·삭제된 게임의 댓글 제외)를 단일 인증 요청으로 반환합니다. " +
+                    "해당 활동이 없으면 각 값은 null이 아니라 0입니다."
+    )
+    /**
+     * 로그인한 회원의 마이 화면 활동 개수 세 가지를 조회하는 메서드입니다.
+     */
+    @GetMapping("/me/summary")
+    public ResponseEntity<MemberActivitySummaryResponse> getMyActivitySummary() {
+        Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+        MemberActivitySummaryResponse response = memberActivitySummaryService.getSummary(userId);
+        return ResponseEntity.ok(response);
     }
 }

@@ -2,6 +2,7 @@ package com.valanse.valanse.controller;
 
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.dto.PointHistory.PointHistoryResponse;
+import com.valanse.valanse.service.MemberActivitySummaryService.MemberActivitySummaryService;
 import com.valanse.valanse.service.MemberProfileService.MemberProfileService;
 import com.valanse.valanse.service.PointService.PointService;
 import com.valanse.valanse.service.MemberBlockService.MemberBlockService;
@@ -40,7 +41,8 @@ class MemberPointHistoryPaginationTest {
                 mock(MemberProfileService.class),
                 mock(PointService.class),
                 mock(TitleService.class),
-                mock(MemberBlockService.class)
+                mock(MemberBlockService.class),
+                mock(MemberActivitySummaryService.class)
         );
 
         assertThatThrownBy(() -> controller.getPointHistory(-1, 10))
@@ -58,7 +60,8 @@ class MemberPointHistoryPaginationTest {
                 mock(MemberProfileService.class),
                 pointService,
                 mock(TitleService.class),
-                mock(MemberBlockService.class)
+                mock(MemberBlockService.class),
+                mock(MemberActivitySummaryService.class)
         );
         PointHistoryResponse response = new PointHistoryResponse(List.of(), 1, 10, false);
 

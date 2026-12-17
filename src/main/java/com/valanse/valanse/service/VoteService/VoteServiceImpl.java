@@ -104,7 +104,7 @@ public class VoteServiceImpl implements VoteService {
                    voteRepository.findSliceByMemberAndCategoryOrderByCreatedAtAsc(member, category, pageable);
        }
 
-       return toPagedVoteResponse(votes, pageable);
+       return toPagedVoteResponse(votes, pageable, false);
    }
 
     /**
@@ -132,10 +132,15 @@ public class VoteServiceImpl implements VoteService {
                     voteRepository.findSliceByMemberVotedAndCategoryOrderByCreatedAtAsc(member, category, pageable);
         }
 
-        return toPagedVoteResponse(votes, pageable);
+        return toPagedVoteResponse(votes, pageable, true);
     }
 
-    private PagedVoteResponse toPagedVoteResponse(Slice<Vote> votes, Pageable pageable) {
+    /**
+     * Slice<Vote>를 PagedVoteResponse로 변환하는 메서드입니다.
+     * includeCreatorNickname이 true인 경우(mine/voted)에만 VoteResponseDto.creatorNickname을 채우고,
+     * false인 경우(mine/created)에는 항상 null로 남겨 기존 응답 필드를 그대로 유지한다 (REQ-007, AC-387-011).
+     */
+    private PagedVoteResponse toPagedVoteResponse(Slice<Vote> votes, Pageable pageable, boolean includeCreatorNickname) {
         List<Long> creatorMemberIds = votes.getContent().stream()
                 .map(vote -> Member.visibleAuthorOrNull(vote.getMember()))
                 .filter(member -> member != null && member.getId() != null)
@@ -143,14 +148,35 @@ public class VoteServiceImpl implements VoteService {
                 .distinct()
                 .toList();
         Map<Long, String> titleNamesByMemberId = getEquippedTitleNamesByMemberIds(creatorMemberIds);
+        Map<Long, String> nicknamesByMemberId = includeCreatorNickname
+                ? getNicknamesByMemberIds(creatorMemberIds)
+                : Map.of();
 
         return PagedVoteResponse.builder()
                 .votes(votes.getContent().stream()
                         .map(vote -> {
                             Member author = Member.visibleAuthorOrNull(vote.getMember());
+                            String creatorNickname = null;
+                            if (includeCreatorNickname) {
+                                // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이
+                                // VoteDetailResponse와 동일하게 "탈퇴한 사용자"로 익명화한다.
+                                // 다만 author != null(활동 중)인데 MemberProfile을 아직 만들지 않은
+                                // 회원은 닉네임이 없을 뿐 탈퇴한 것이 아니므로, 일반 투표 목록 변환과
+                                // 동일한 폴백 체인(프로필 닉네임 -> 소셜 로그인 이름)을 적용한다.
+                                creatorNickname = Member.WITHDRAWN_NICKNAME;
+                                if (author != null) {
+                                    String nickname = nicknamesByMemberId.get(author.getId());
+                                    if (nickname != null) {
+                                        creatorNickname = nickname;
+                                    } else if (author.getName() != null) {
+                                        creatorNickname = author.getName();
+                                    }
+                                }
+                            }
                             return new VoteResponseDto(
                                     vote,
-                                    author == null ? null : titleNamesByMemberId.get(author.getId())
+                                    author == null ? null : titleNamesByMemberId.get(author.getId()),
+                                    creatorNickname
                             );
                         })
                         .collect(Collectors.toList()))
