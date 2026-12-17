@@ -69,6 +69,15 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) ORDER BY v.createdAt ASC")
     Slice<Vote> findSliceByMemberVotedOrderByCreatedAtAsc(@Param("member") Member member, Pageable pageable);
 
+    // SPEC-MEMBER-387: 마이 화면 활동 개수 - 내가 만든 투표 수 (Vote의 @Where 전역 필터로 소프트 삭제 자동 제외)
+    long countByMember(Member member);
+
+    // SPEC-MEMBER-387: 마이 화면 활동 개수 - 내가 투표한 게임 수.
+    // findSliceByMemberVotedOrderByCreatedAtDesc와 완전히 동일한 조건(차단 작성자 제외, 소프트 삭제 제외)을
+    // 그대로 재사용하되 SELECT DISTINCT v 대신 COUNT(DISTINCT v)로 집계한다 (게임당 1건, 선택 변경과 무관).
+    @Query("SELECT COUNT(DISTINCT v) FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member)")
+    long countDistinctByMemberVoted(@Param("member") Member member);
+
     // 특정 카테고리에 해당하는 투표를 페이징하여 조회
     Page<Vote> findByCategory(VoteCategory category, Pageable pageable);
 

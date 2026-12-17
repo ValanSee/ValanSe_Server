@@ -3,6 +3,7 @@ package com.valanse.valanse.service.VoteService;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.domain.CommentGroup;
 import com.valanse.valanse.domain.Member;
+import com.valanse.valanse.domain.MemberProfile;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.VoteOption;
 import com.valanse.valanse.domain.enums.PinType;
@@ -10,10 +11,12 @@ import com.valanse.valanse.domain.enums.Role;
 import com.valanse.valanse.domain.enums.VoteCategory;
 import com.valanse.valanse.domain.enums.VoteLabel;
 import com.valanse.valanse.domain.mapping.MemberVoteOption;
+import com.valanse.valanse.dto.Vote.PagedVoteResponse;
 import com.valanse.valanse.dto.Vote.VoteCancleResponseDto;
 import com.valanse.valanse.dto.Vote.VoteCreateRequest;
 import com.valanse.valanse.dto.Vote.VoteDetailResponse;
 import com.valanse.valanse.dto.Vote.VoteListResponse;
+import com.valanse.valanse.dto.Vote.VoteResponseDto;
 import com.valanse.valanse.dto.Vote.TrendingDisplayType;
 import com.valanse.valanse.dto.Vote.TrendingScoreType;
 import com.valanse.valanse.dto.Vote.TrendingVoteScore;
@@ -32,6 +35,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -801,5 +808,102 @@ class VoteServiceImplTest {
 
         assertThat(vote.getPinType()).isEqualTo(PinType.NONE);
         verify(voteRepository, times(1)).save(vote);
+    }
+
+    // ---- SPEC-MEMBER-387 M4 (REQ-007) ----------------------------------
+
+    @Test
+    @DisplayName("AC-387-009: mine/voted 목록은 활동 중인 작성자의 프로필 닉네임을 creatorNickname으로 포함한다")
+    void getMyVotedVotes_IncludesCreatorNickname_ForActiveAuthor() {
+        Member me = Member.builder().id(1L).build();
+        Member author = Member.builder().id(2L).build();
+        Vote vote = Vote.builder().id(10L).member(author).category(VoteCategory.FOOD)
+                .totalVoteCount(1).voteOptions(List.of()).build();
+        Pageable pageable = PageRequest.of(0, 10);
+        Slice<Vote> slice = new SliceImpl<>(List.of(vote), pageable, false);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
+        when(voteRepository.findSliceByMemberVotedOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(2L)))
+                .thenReturn(List.of());
+        MemberProfile authorProfile = MemberProfile.builder().member(author).nickname("활동작성자닉").build();
+        when(memberProfileRepository.findAllByMemberIdIn(List.of(2L))).thenReturn(List.of(authorProfile));
+
+        PagedVoteResponse response = voteService.getMyVotedVotes(1L, "latest", VoteCategory.ALL, pageable);
+
+        assertThat(response.getVotes()).hasSize(1);
+        assertThat(response.getVotes().get(0).getCreatorNickname()).isEqualTo("활동작성자닉");
+    }
+
+    @Test
+    @DisplayName("AC-387-010: mine/voted 목록은 탈퇴·퍼지된 작성자의 creatorNickname을 VoteDetailResponse와 동일하게 익명화한다")
+    void getMyVotedVotes_AnonymizesCreatorNickname_ForWithdrawnOrPurgedAuthor() {
+        Member me = Member.builder().id(1L).build();
+        Member withdrawnAuthor = Member.builder().id(3L).build();
+        withdrawnAuthor.softDelete();
+        Vote withdrawnAuthorVote = Vote.builder().id(11L).member(withdrawnAuthor).category(VoteCategory.FOOD)
+                .totalVoteCount(1).voteOptions(List.of()).build();
+        Vote purgedAuthorVote = Vote.builder().id(12L).member(null).category(VoteCategory.FOOD)
+                .totalVoteCount(1).voteOptions(List.of()).build();
+        Pageable pageable = PageRequest.of(0, 10);
+        Slice<Vote> slice = new SliceImpl<>(List.of(withdrawnAuthorVote, purgedAuthorVote), pageable, false);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
+        when(voteRepository.findSliceByMemberVotedOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        // withdrawnAuthor/purgedAuthor 모두 Member.visibleAuthorOrNull()이 null을 반환하므로
+        // creatorMemberIds가 비어 있어 getEquippedTitleNamesByMemberIds/getNicknamesByMemberIds가
+        // 둘 다 리포지토리 호출 없이 빈 Map으로 단락(short-circuit)된다 - 스터빙 불필요.
+
+        PagedVoteResponse response = voteService.getMyVotedVotes(1L, "latest", VoteCategory.ALL, pageable);
+
+        assertThat(response.getVotes()).extracting(VoteResponseDto::getCreatorNickname)
+                .containsExactly(Member.WITHDRAWN_NICKNAME, Member.WITHDRAWN_NICKNAME);
+    }
+
+    @Test
+    @DisplayName("AC-387-013: mine/voted 목록은 프로필을 아직 만들지 않은 활동 중인 작성자를 탈퇴 사용자로 오표시하지 않고 소셜 로그인 이름으로 대체한다")
+    void getMyVotedVotes_FallsBackToMemberName_ForActiveAuthorWithoutProfile() {
+        Member me = Member.builder().id(1L).build();
+        // 가입은 했지만 MemberProfile 온보딩을 아직 완료하지 않은 활동 중(soft-delete 아님) 회원.
+        Member authorWithoutProfile = Member.builder().id(2L).name("카카오이름").build();
+        Vote vote = Vote.builder().id(10L).member(authorWithoutProfile).category(VoteCategory.FOOD)
+                .totalVoteCount(1).voteOptions(List.of()).build();
+        Pageable pageable = PageRequest.of(0, 10);
+        Slice<Vote> slice = new SliceImpl<>(List.of(vote), pageable, false);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
+        when(voteRepository.findSliceByMemberVotedOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(2L)))
+                .thenReturn(List.of());
+        // MemberProfile 행이 없으므로 getNicknamesByMemberIds는 해당 작성자 항목이 없는 빈 결과를 반환한다.
+        when(memberProfileRepository.findAllByMemberIdIn(List.of(2L))).thenReturn(List.of());
+
+        PagedVoteResponse response = voteService.getMyVotedVotes(1L, "latest", VoteCategory.ALL, pageable);
+
+        assertThat(response.getVotes()).hasSize(1);
+        assertThat(response.getVotes().get(0).getCreatorNickname())
+                .isEqualTo("카카오이름")
+                .isNotEqualTo(Member.WITHDRAWN_NICKNAME);
+    }
+
+    @Test
+    @DisplayName("AC-387-011: mine/created 목록은 creatorNickname을 채우지 않는다(절대 null, mine/voted만 채움)")
+    void getMyCreatedVotes_DoesNotPopulateCreatorNickname() {
+        Member me = Member.builder().id(1L).build();
+        Vote myVote = Vote.builder().id(20L).member(me).category(VoteCategory.FOOD)
+                .totalVoteCount(0).voteOptions(List.of()).build();
+        Pageable pageable = PageRequest.of(0, 10);
+        Slice<Vote> slice = new SliceImpl<>(List.of(myVote), pageable, false);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
+        when(voteRepository.findSliceByMemberOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(1L)))
+                .thenReturn(List.of());
+
+        PagedVoteResponse response = voteService.getMyCreatedVotes(1L, "latest", VoteCategory.ALL, pageable);
+
+        assertThat(response.getVotes()).hasSize(1);
+        assertThat(response.getVotes().get(0).getCreatorNickname()).isNull();
+        verifyNoInteractions(memberProfileRepository);
     }
 }
