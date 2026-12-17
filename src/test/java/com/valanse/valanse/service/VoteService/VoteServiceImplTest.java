@@ -861,6 +861,32 @@ class VoteServiceImplTest {
     }
 
     @Test
+    @DisplayName("AC-387-013: mine/voted 목록은 프로필을 아직 만들지 않은 활동 중인 작성자를 탈퇴 사용자로 오표시하지 않고 소셜 로그인 이름으로 대체한다")
+    void getMyVotedVotes_FallsBackToMemberName_ForActiveAuthorWithoutProfile() {
+        Member me = Member.builder().id(1L).build();
+        // 가입은 했지만 MemberProfile 온보딩을 아직 완료하지 않은 활동 중(soft-delete 아님) 회원.
+        Member authorWithoutProfile = Member.builder().id(2L).name("카카오이름").build();
+        Vote vote = Vote.builder().id(10L).member(authorWithoutProfile).category(VoteCategory.FOOD)
+                .totalVoteCount(1).voteOptions(List.of()).build();
+        Pageable pageable = PageRequest.of(0, 10);
+        Slice<Vote> slice = new SliceImpl<>(List.of(vote), pageable, false);
+
+        when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
+        when(voteRepository.findSliceByMemberVotedOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(2L)))
+                .thenReturn(List.of());
+        // MemberProfile 행이 없으므로 getNicknamesByMemberIds는 해당 작성자 항목이 없는 빈 결과를 반환한다.
+        when(memberProfileRepository.findAllByMemberIdIn(List.of(2L))).thenReturn(List.of());
+
+        PagedVoteResponse response = voteService.getMyVotedVotes(1L, "latest", VoteCategory.ALL, pageable);
+
+        assertThat(response.getVotes()).hasSize(1);
+        assertThat(response.getVotes().get(0).getCreatorNickname())
+                .isEqualTo("카카오이름")
+                .isNotEqualTo(Member.WITHDRAWN_NICKNAME);
+    }
+
+    @Test
     @DisplayName("AC-387-011: mine/created 목록은 creatorNickname을 채우지 않는다(절대 null, mine/voted만 채움)")
     void getMyCreatedVotes_DoesNotPopulateCreatorNickname() {
         Member me = Member.builder().id(1L).build();

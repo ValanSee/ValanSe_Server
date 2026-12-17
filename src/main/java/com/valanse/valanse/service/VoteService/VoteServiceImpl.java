@@ -160,11 +160,16 @@ public class VoteServiceImpl implements VoteService {
                             if (includeCreatorNickname) {
                                 // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이
                                 // VoteDetailResponse와 동일하게 "탈퇴한 사용자"로 익명화한다.
+                                // 다만 author != null(활동 중)인데 MemberProfile을 아직 만들지 않은
+                                // 회원은 닉네임이 없을 뿐 탈퇴한 것이 아니므로, 일반 투표 목록 변환과
+                                // 동일한 폴백 체인(프로필 닉네임 -> 소셜 로그인 이름)을 적용한다.
                                 creatorNickname = Member.WITHDRAWN_NICKNAME;
                                 if (author != null) {
                                     String nickname = nicknamesByMemberId.get(author.getId());
                                     if (nickname != null) {
                                         creatorNickname = nickname;
+                                    } else if (author.getName() != null) {
+                                        creatorNickname = author.getName();
                                     }
                                 }
                             }
