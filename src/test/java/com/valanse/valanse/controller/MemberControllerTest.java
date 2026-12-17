@@ -10,7 +10,9 @@ import com.valanse.valanse.domain.enums.MbtiIe;
 import com.valanse.valanse.domain.enums.MbtiTf;
 import com.valanse.valanse.dto.MemberProfile.MemberProfileImageResponse;
 import com.valanse.valanse.dto.MemberProfile.MemberProfileRequest;
+import com.valanse.valanse.dto.Member.MemberActivitySummaryResponse;
 import com.valanse.valanse.dto.MemberBlock.MemberBlockListResponse;
+import com.valanse.valanse.service.MemberActivitySummaryService.MemberActivitySummaryService;
 import com.valanse.valanse.service.MemberBlockService.MemberBlockService;
 import com.valanse.valanse.service.MemberProfileService.MemberProfileService;
 import com.valanse.valanse.service.PointService.PointService;
@@ -61,6 +63,9 @@ class MemberControllerTest {
 
     @Mock
     private MemberBlockService memberBlockService;
+
+    @Mock
+    private MemberActivitySummaryService memberActivitySummaryService;
 
     @AfterEach
     void clearSecurityContext() {
@@ -126,13 +131,30 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.blocks[1].nickname").value(org.hamcrest.Matchers.nullValue()));
     }
 
+    @Test
+    @DisplayName("활동 개수 요약 조회는 서비스가 반환한 세 값을 그대로 JSON으로 반환한다 (AC-387-001)")
+    void getMyActivitySummary_ReturnsServiceResult() throws Exception {
+        loginAs(1L);
+        when(memberActivitySummaryService.getSummary(1L))
+                .thenReturn(new MemberActivitySummaryResponse(0, 0, 0));
+
+        mockMvc.perform(get("/member/me/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdVoteCount").value(0))
+                .andExpect(jsonPath("$.votedVoteCount").value(0))
+                .andExpect(jsonPath("$.commentCount").value(0));
+
+        verify(memberActivitySummaryService).getSummary(1L);
+    }
+
     @BeforeEach
     void setUp() {
         MemberController memberController = new MemberController(
                 memberProfileService,
                 pointService,
                 titleService,
-                memberBlockService
+                memberBlockService,
+                memberActivitySummaryService
         );
 
         mockMvc = MockMvcBuilders.standaloneSetup(memberController)
