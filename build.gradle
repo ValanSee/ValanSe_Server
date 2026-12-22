@@ -75,6 +75,10 @@ dependencies {
     implementation 'org.flywaydb:flyway-mysql'
 
     // Spring Test 설정
+    // Spring Boot 4 모듈화: @WithMockUser/@WithUserDetails가 MockMvc 요청에 실제로 적용되려면
+    // spring-security-test 만으로는 부족하고 spring-boot-starter-security-test가 필요함
+    // (공식 마이그레이션 가이드: https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide#test-code)
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
