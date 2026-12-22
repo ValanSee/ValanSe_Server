@@ -21,11 +21,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * AC-INFRA-406-005: SecurityConfig.securityFilterChain의 authorizeHttpRequests에 정의된
- * 모든 requestMatchers 규칙(anyRequest 포함)을 (HTTP 메서드, 경로, 인증 상태) 조합별로
- * 실제 permit/deny/역할 요구 결과를 매트릭스로 검증합니다.
+ * requestMatchers 규칙(anyRequest 포함) 중 "test" 프로파일에서 실제로 평가되는 모든 규칙을
+ * (HTTP 메서드, 경로, 인증 상태) 조합별로 permit/deny/역할 요구 결과 매트릭스로 검증합니다.
  *
  * 각 규칙은 SecurityConfig의 선언 순서 그대로 한 행씩 대응하며, 비즈니스 로직의 응답 바디/상세
  * 상태 코드(404/400 등)는 검증 대상이 아닙니다 - 오직 보안 계층의 401/403 차단 여부만 봅니다.
+ *
+ * 범위 제한(의도적): SecurityConfig의 isProdProfile() 분기 중 prod 전용 Swagger denyAll() 규칙
+ * (SWAGGER_ENDPOINTS, isProdProfile()==true일 때)은 이 테스트가 @ActiveProfiles("test")로 고정
+ * 실행되는 한 절대 평가되지 않으므로 이 매트릭스의 범위 밖입니다. 이 분기는 이번 마이그레이션으로
+ * 변경되지 않았고 마이그레이션 이전에도 테스트된 적이 없었으므로(SPEC-INFRA-406은 기존 동작 보존이
+ * 목적이며 기존 커버리지 확장이 목적이 아님), 신규 테스트 인프라 추가 없이 범위 밖으로 명시합니다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
