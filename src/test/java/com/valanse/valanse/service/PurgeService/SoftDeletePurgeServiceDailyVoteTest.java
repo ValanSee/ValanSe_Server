@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,7 +42,7 @@ class SoftDeletePurgeServiceDailyVoteTest {
     @Autowired private VoteRepository voteRepository;
     @Autowired private DailyVoteRepository dailyVoteRepository;
     @Autowired private DailyVoteParticipationRepository participationRepository;
-    @MockBean private StorageService storageService;
+    @MockitoBean private StorageService storageService;
 
     @Test
     @DisplayName("퍼지해도 daily_vote 스냅샷은 남는다")

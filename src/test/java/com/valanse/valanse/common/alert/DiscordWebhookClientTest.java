@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -61,7 +62,7 @@ class DiscordWebhookClientTest {
                             ]
                           }]
                         }
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         IllegalStateException cause = new IllegalStateException("boom");
@@ -191,7 +192,7 @@ class DiscordWebhookClientTest {
                             ]
                           }]
                         }
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         ContentSeedRunResult result = new ContentSeedRunResult(
@@ -236,7 +237,7 @@ class DiscordWebhookClientTest {
                             ]
                           }]
                         }
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         ContentSeedRunEvent event = ContentSeedRunEvent.fatal(
@@ -274,7 +275,7 @@ class DiscordWebhookClientTest {
                             ]
                           }]
                         }
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         client.send(DailyVoteEvent.selected(java.time.LocalDate.of(2026, 11, 27), 10L, "짜장 vs 짬뽕", "AUTO"));
@@ -296,7 +297,7 @@ class DiscordWebhookClientTest {
                 .andExpect(content().json("""
                         {"embeds": [{"title": "오늘의 밸런스 후보 없음", "color": 15158332,
                           "fields": [{"name": "날짜", "value": "2026-11-27", "inline": true}]}]}
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         client.send(DailyVoteEvent.noCandidate(java.time.LocalDate.of(2026, 11, 27)));
@@ -319,7 +320,7 @@ class DiscordWebhookClientTest {
                         {"embeds": [{"title": "오늘의 밸런스 정산 실패", "color": 15158332,
                           "fields": [{"name": "날짜", "value": "2026-11-25", "inline": true},
                                      {"name": "상세", "value": "IllegalStateException: boom", "inline": false}]}]}
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         client.send(DailyVoteEvent.settleFailed(java.time.LocalDate.of(2026, 11, 25), "IllegalStateException: boom"));
@@ -352,7 +353,7 @@ class DiscordWebhookClientTest {
                             ]
                           }]
                         }
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         client.send(WeeklyRankingEvent.settled(java.time.LocalDate.of(2026, 11, 30), "1위 일등 · 120P · 보상 100P"));
@@ -375,7 +376,7 @@ class DiscordWebhookClientTest {
                         {"embeds": [{"title": "주간 랭킹 정산 실패", "color": 15158332,
                           "fields": [{"name": "주차", "value": "2026-11-30", "inline": true},
                                      {"name": "상세", "value": "IllegalStateException: boom", "inline": false}]}]}
-                        """, false))
+                        """, JsonCompareMode.LENIENT))
                 .andRespond(withNoContent());
 
         client.send(WeeklyRankingEvent.failed(java.time.LocalDate.of(2026, 11, 30), "IllegalStateException: boom"));

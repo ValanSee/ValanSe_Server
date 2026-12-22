@@ -3,7 +3,7 @@ package com.valanse.valanse.controller;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -41,13 +41,13 @@ class AuthControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private RefreshTokenServiceImpl refreshTokenService;
 
-    @MockBean
+    @MockitoBean
     private AppleService appleService;
 
-    @MockBean
+    @MockitoBean
     private KakaoServiceImpl kakaoService;
 
     @Autowired
@@ -55,7 +55,7 @@ class AuthControllerTest {
 
     // 실제 Redis 연결 없이 컨트롤러의 rate limiter 연결 로직만 검증한다.
     // (Redis 카운팅 자체는 AdminLoginRateLimiterTest 에서 가짜 Redis로 검증한다.)
-    @MockBean
+    @MockitoBean
     private AdminLoginRateLimiter adminLoginRateLimiter;
 
     @Test

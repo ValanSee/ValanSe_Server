@@ -7,7 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,8 +43,8 @@ class ContentSeedAdminSchedulerLockIntegrationTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     // 관리자 수동 실행 경로가 락을 못 잡아 409로 끝나는지만 보므로 오케스트레이터는 호출되지 않지만,
     // 락 획득에 성공해 실제 AI 호출로 번지는 일이 없도록 목으로 대체해 둔다.
-    @MockBean private ContentSeedOrchestrator orchestrator;
-    @MockBean private ContentSeedWeeklyPlanner weeklyPlanner;
+    @MockitoBean private ContentSeedOrchestrator orchestrator;
+    @MockitoBean private ContentSeedWeeklyPlanner weeklyPlanner;
 
     @BeforeEach
     void createLockTable() {

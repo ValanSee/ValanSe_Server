@@ -17,7 +17,7 @@ import org.springframework.security.web.authentication.DelegatingAuthenticationE
 import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
@@ -156,11 +156,13 @@ public class SecurityConfig {
     private AuthenticationEntryPoint authenticationEntryPoint() {
         LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> entryPoints = new LinkedHashMap<>();
         entryPoints.put(
-                new AntPathRequestMatcher("/votes/mine/**"),
+                PathPatternRequestMatcher.withDefaults().matcher("/votes/mine/**"),
                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)
         );
         entryPoints.put(
-                new OrRequestMatcher(new AntPathRequestMatcher("/attendance"), new AntPathRequestMatcher("/attendance/**")),
+                new OrRequestMatcher(
+                        PathPatternRequestMatcher.withDefaults().matcher("/attendance"),
+                        PathPatternRequestMatcher.withDefaults().matcher("/attendance/**")),
                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)
         );
 
