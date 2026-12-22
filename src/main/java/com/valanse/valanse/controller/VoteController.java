@@ -1,7 +1,7 @@
 // src/main/java/com/valanse/valanse/controller/VoteController.java
 package com.valanse.valanse.controller;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
@@ -262,7 +262,7 @@ public class VoteController {
     private VoteCreateRequest parseVoteCreateRequest(String requestJson) {
         try {
             return objectMapper.readValue(requestJson, VoteCreateRequest.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new ApiException("request JSON 형식이 올바르지 않습니다.", HttpStatus.BAD_REQUEST);
         }
     }

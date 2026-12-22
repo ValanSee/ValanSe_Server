@@ -1,6 +1,6 @@
 package com.valanse.valanse.service.SearchKeywordService;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.valanse.valanse.common.config.SearchKeywordProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;

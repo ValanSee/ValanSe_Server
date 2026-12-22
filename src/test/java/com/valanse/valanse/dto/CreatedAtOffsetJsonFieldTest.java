@@ -1,7 +1,8 @@
 package com.valanse.valanse.dto;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import com.valanse.valanse.common.config.KoreaTimeZoneSerializer;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.enums.PinType;
@@ -25,11 +26,9 @@ class CreatedAtOffsetJsonFieldTest {
     private final ObjectMapper objectMapper = buildObjectMapper();
 
     private ObjectMapper buildObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        SimpleModule module = new SimpleModule();
-        module.addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer());
-        mapper.registerModule(module);
-        return mapper;
+        return JsonMapper.builder()
+                .addModule(new SimpleModule().addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer()))
+                .build();
     }
 
     @Test

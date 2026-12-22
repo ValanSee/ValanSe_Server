@@ -1,7 +1,7 @@
 package com.valanse.valanse.dto;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.valanse.valanse.domain.Comment;
 import com.valanse.valanse.domain.CommentGroup;
 import com.valanse.valanse.domain.Member;
@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class IsBotJsonFieldNameTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void VoteResponseDto는_isBot으로_직렬화된다() throws Exception {
