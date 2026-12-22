@@ -81,7 +81,7 @@ class ContentSeedWeekLifecycleIntegrationTest {
             commentRepository.deleteAllInBatch();
             commentGroupRepository.deleteAllInBatch();
             voteOptionRepository.deleteAllInBatch();
-            // Vote 의 @Where(deleted_at IS NULL) 가 벌크 삭제에도 적용돼 소프트 삭제 행을 남기므로
+            // Vote 의 @SQLRestriction(deleted_at IS NULL) 가 벌크 삭제에도 적용돼 소프트 삭제 행을 남기므로
             // 네이티브 쿼리로 지운다(ConcurrencyIntegrityTest 와 같은 이유).
             entityManager.createNativeQuery("DELETE FROM vote").executeUpdate();
             memberRepository.deleteAllInBatch();

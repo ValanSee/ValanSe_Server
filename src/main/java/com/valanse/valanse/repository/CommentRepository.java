@@ -55,7 +55,7 @@ public interface CommentRepository extends JpaRepository<Comment, Long>, Comment
 
     // SPEC-MEMBER-387: 마이 화면 활동 개수 - 내가 쓴 댓글(대댓글 포함) 수.
     // CommentRepositoryImpl.findMyCommentsSlice와 동일하게 c.commentGroup.vote로 inner join해
-    // Vote의 @Where(deleted_at IS NULL) 전역 필터로 삭제된 게임의 댓글을 자동 제외한다.
+    // Vote의 @SQLRestriction(deleted_at IS NULL) 전역 필터로 삭제된 게임의 댓글을 자동 제외한다.
     @Query("SELECT COUNT(c) FROM Comment c JOIN c.commentGroup.vote v " +
             "WHERE c.member.id = :memberId AND c.deletedAt IS NULL")
     long countMyComments(@Param("memberId") Long memberId);

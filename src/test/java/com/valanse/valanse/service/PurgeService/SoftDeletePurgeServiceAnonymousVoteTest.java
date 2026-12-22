@@ -12,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +35,7 @@ class SoftDeletePurgeServiceAnonymousVoteTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private VoteRepository voteRepository;
     @Autowired private AnonymousVoteOptionRepository anonymousVoteOptionRepository;
-    @MockBean private StorageService storageService;
+    @MockitoBean private StorageService storageService;
 
     @Test
     @DisplayName("익명 표가 있는 투표를 퍼지하면 anonymous_vote_option 도 삭제된다")
