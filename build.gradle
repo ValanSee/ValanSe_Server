@@ -71,6 +71,11 @@ dependencies {
 
     // MySQL 설정
     implementation 'com.mysql:mysql-connector-j:8.0.33'
+    // Spring Boot 4 모듈화: flyway-core/flyway-mysql만 있어도 Boot 3에서는 FlywayAutoConfiguration이
+    // 자동으로 활성화됐지만, Boot 4부터는 그 자동설정이 spring-boot-flyway 모듈로 분리되어 이 스타터를
+    // 명시적으로 추가하지 않으면 마이그레이션이 전혀 실행되지 않음
+    // (공식 마이그레이션 가이드: https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-mysql'
 
