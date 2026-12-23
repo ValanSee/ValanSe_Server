@@ -1,7 +1,8 @@
 package com.valanse.valanse.common.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -13,11 +14,9 @@ class KoreaTimeZoneSerializerTest {
     private final ObjectMapper objectMapper = buildObjectMapper();
 
     private ObjectMapper buildObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        SimpleModule module = new SimpleModule();
-        module.addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer());
-        mapper.registerModule(module);
-        return mapper;
+        return JsonMapper.builder()
+                .addModule(new SimpleModule().addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer()))
+                .build();
     }
 
     @Test
