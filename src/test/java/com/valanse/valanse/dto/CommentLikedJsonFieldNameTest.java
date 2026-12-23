@@ -1,8 +1,8 @@
 package com.valanse.valanse.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.valanse.valanse.dto.Comment.CommentLikeResponseDto;
 import com.valanse.valanse.dto.Comment.CommentReplyResponseDto;
 import com.valanse.valanse.dto.Comment.CommentResponseDto;
@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CommentLikedJsonFieldNameTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void CommentResponseDto는_기본_liked_false로_직렬화되고_반영값을_따른다() throws Exception {
