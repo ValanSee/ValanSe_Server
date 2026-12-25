@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -33,6 +34,15 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
 
     @Query(value = "select count(*) from vote where anonymous_ip_hash = :ipHash and created_at >= :since", nativeQuery = true)
     long countAnonymousIpCreatedSince(@Param("ipHash") String ipHash, @Param("since") LocalDateTime since);
+
+    // 이 anonymous_id 로 이미 회원에게 연결된 글의 회원 id (먼저 연결된 회원 우선 판단용)
+    @Query("select distinct v.member.id from Vote v where v.anonymousId = :anonymousId and v.member is not null")
+    List<Long> findClaimedMemberIdsByAnonymousId(@Param("anonymousId") String anonymousId);
+
+    // 비회원 글을 회원 글로 이전. anonymous_id 는 유지한다(@Where 로 삭제된 글은 제외, 숨김 글은 포함).
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Vote v set v.member = :member where v.anonymousId = :anonymousId and v.member is null and v.deletedAt is null")
+    int assignAnonymousVotesToMember(@Param("member") Member member, @Param("anonymousId") String anonymousId);
 
     // 내가 생성한 투표
     List<Vote> findAllByMemberOrderByCreatedAtDesc(Member member);

@@ -285,7 +285,7 @@ class AnonymousVoteServiceImplTest {
 
         AnonymousClaimResult result = service.claim(member.getId(), anonId);
 
-        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 0, 0));
+        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 0, 0, 0));
         MemberVoteOption mvo = memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId()).orElseThrow();
         assertThat(mvo.getVoteOption().getId()).isEqualTo(optionA.getId());
         assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
@@ -311,7 +311,7 @@ class AnonymousVoteServiceImplTest {
 
         AnonymousClaimResult result = service.claim(member.getId(), anonId);
 
-        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 1, 0));
+        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 1, 0, 0));
         assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId()).orElseThrow()
                 .getVoteOption().getId()).isEqualTo(optionB.getId());
         assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
@@ -332,7 +332,7 @@ class AnonymousVoteServiceImplTest {
 
         AnonymousClaimResult result = service.claim(member.getId(), anonId);
 
-        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 0, 1));
+        assertThat(result).isEqualTo(new AnonymousClaimResult(0, 0, 1, 0));
         entityManager.flush();
         assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
         assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), vote.getId())).isEmpty();
@@ -352,7 +352,7 @@ class AnonymousVoteServiceImplTest {
         service.claim(member.getId(), anonId);
         AnonymousClaimResult second = service.claim(member.getId(), anonId);
 
-        assertThat(second).isEqualTo(new AnonymousClaimResult(0, 0, 0));
+        assertThat(second).isEqualTo(new AnonymousClaimResult(0, 0, 0, 0));
         assertThat(total()).isEqualTo(1);
     }
 
@@ -408,7 +408,7 @@ class AnonymousVoteServiceImplTest {
 
         AnonymousClaimResult result = service.claim(member.getId(), anonId);
 
-        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 1, 1));
+        assertThat(result).isEqualTo(new AnonymousClaimResult(1, 1, 1, 0));
         entityManager.flush();
         entityManager.clear();
         assertThat(anonymousVoteOptionRepository.findAllByAnonId(anonId)).isEmpty();
@@ -422,7 +422,7 @@ class AnonymousVoteServiceImplTest {
         assertThat(memberVoteOptionRepository.findByMemberIdAndVoteId(member.getId(), mergeVote.getId()).orElseThrow()
                 .getVoteOption().getId()).isEqualTo(mergeB.getId());
 
-        assertThat(service.claim(member.getId(), anonId)).isEqualTo(new AnonymousClaimResult(0, 0, 0));
+        assertThat(service.claim(member.getId(), anonId)).isEqualTo(new AnonymousClaimResult(0, 0, 0, 0));
         entityManager.flush();
         Number rows = (Number) entityManager.createNativeQuery(
                 "select count(*) from member_vote_option where member_id = ?")
