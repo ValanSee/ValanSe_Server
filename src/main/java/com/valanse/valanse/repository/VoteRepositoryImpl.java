@@ -50,6 +50,10 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
         if (notBlockedAuthor != null) {
             whereConditions.add(notBlockedAuthor);
         }
+        Predicate notBlockedAnonymousAuthor = BlockedAuthorPredicates.anonymousAuthorNotBlockedBy(blockerId, vote.anonymousId);
+        if (notBlockedAnonymousAuthor != null) {
+            whereConditions.add(notBlockedAnonymousAuthor);
+        }
         whereConditions.add(vote.hiddenAt.isNull());
         if (!"ALL".equalsIgnoreCase(category)) {
             whereConditions.add(vote.category.eq(VoteCategory.valueOf(category.toUpperCase())));
@@ -370,6 +374,12 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                       FROM member_block mb
                       WHERE mb.blocker_id = :blockerId
                         AND mb.blocked_id = v.member_id
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM member_anonymous_block ab
+                      WHERE ab.blocker_id = :blockerId
+                        AND ab.blocked_anonymous_id = v.anonymous_id
                   )""";
 
     /**

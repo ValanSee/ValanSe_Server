@@ -290,6 +290,35 @@ public class MemberController {
     }
 
     @Operation(
+            summary = "비회원 작성자 차단",
+            description = "비회원이 쓴 글의 voteId 로 그 작성자(익명)를 차단합니다. 차단하면 그 비회원의 모든 글이 목록·트렌딩·내가 투표한 글에서 제외되고 상세는 404 입니다. " +
+                    "이미 차단해도 성공하며, 글에 회원이 있으면 400(회원 차단을 이용), 글이 없으면 404 입니다."
+    )
+    /**
+     * 비회원 글의 작성자를 글 id 로 차단합니다. 회원 글이면 400 입니다.
+     */
+    @PostMapping("/blocks/votes/{voteId}")
+    public ResponseEntity<MemberBlockStatusResponse> blockAnonymousAuthor(@PathVariable("voteId") Long voteId) {
+        Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+        memberBlockService.blockAnonymousAuthorOfVote(userId, voteId);
+        return ResponseEntity.ok(new MemberBlockStatusResponse(true));
+    }
+
+    @Operation(
+            summary = "비회원 차단 해제",
+            description = "차단 목록의 blockId 로 비회원 차단을 해제합니다. 현재 회원의 차단이 아니면 404 입니다."
+    )
+    /**
+     * 비회원 차단을 해제합니다. 내 차단 행이 아니면 404 입니다.
+     */
+    @DeleteMapping("/blocks/anonymous/{blockId}")
+    public ResponseEntity<MemberBlockStatusResponse> unblockAnonymousAuthor(@PathVariable("blockId") Long blockId) {
+        Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+        memberBlockService.unblockAnonymous(userId, blockId);
+        return ResponseEntity.ok(new MemberBlockStatusResponse(false));
+    }
+
+    @Operation(
             summary = "차단한 회원 목록 조회",
             description = "현재 로그인한 회원이 차단한 회원 목록을 최근 차단순으로 조회합니다. 프로필이 없는 회원은 nickname이 null입니다."
     )

@@ -70,6 +70,7 @@ public class VoteServiceImpl implements VoteService {
     private final CommentGroupRepository commentGroupRepository;
     private final MemberProfileTitleRepository memberProfileTitleRepository;
     private final MemberBlockRepository memberBlockRepository;
+    private final MemberAnonymousBlockRepository memberAnonymousBlockRepository;
     private final PointService pointService;
     private final StorageService storageService;
     private final Clock clock;
@@ -223,10 +224,17 @@ public class VoteServiceImpl implements VoteService {
     }
 
     private boolean isAuthorBlocked(Long blockerId, Vote vote) {
-        if (blockerId == null || vote.getMember() == null || vote.getMember().getId() == null) {
+        if (blockerId == null) {
             return false;
         }
-        return memberBlockRepository.existsByBlockerIdAndBlockedId(blockerId, vote.getMember().getId());
+        if (vote.getMember() == null || vote.getMember().getId() == null) {
+            // 비회원 글(claim 전·후 모두 anonymous_id 가 남아 있다)은 비회원 차단으로 확인한다.
+            return vote.getAnonymousId() != null
+                    && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(blockerId, vote.getAnonymousId());
+        }
+        return memberBlockRepository.existsByBlockerIdAndBlockedId(blockerId, vote.getMember().getId())
+                || (vote.getAnonymousId() != null
+                && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(blockerId, vote.getAnonymousId()));
     }
 
     private LocalDateTime toUtc(LocalDateTime koreaWallClock) {
@@ -578,6 +586,12 @@ public class VoteServiceImpl implements VoteService {
         Vote vote = voteRepository.findById(voteId)
                 .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
         if (vote.getHiddenAt() != null) {
+            throw new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND);
+        }
+        // 로그인 회원이 이 글의 비회원 작성자를 차단했으면 상세도 404 (회원 차단은 상세를 막지 않는다).
+        Long viewerId = SecurityUtils.currentMemberIdOrNull();
+        if (viewerId != null && vote.getAnonymousId() != null
+                && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(viewerId, vote.getAnonymousId())) {
             throw new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND);
         }
 

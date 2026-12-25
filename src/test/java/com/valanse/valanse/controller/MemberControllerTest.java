@@ -113,8 +113,8 @@ class MemberControllerTest {
     void getBlocks_ReturnsBlockList() throws Exception {
         loginAs(1L);
         when(memberBlockService.getBlocks(1L)).thenReturn(new MemberBlockListResponse(List.of(
-                new MemberBlockListResponse.BlockedMember(3L, "차단된닉", LocalDateTime.of(2026, 11, 16, 12, 0)),
-                new MemberBlockListResponse.BlockedMember(2L, null, LocalDateTime.of(2026, 11, 15, 12, 0))
+                new MemberBlockListResponse.BlockedMember(3L, "차단된닉", LocalDateTime.of(2026, 11, 16, 12, 0), "MEMBER", 11L),
+                new MemberBlockListResponse.BlockedMember(2L, null, LocalDateTime.of(2026, 11, 15, 12, 0), "ANONYMOUS", 12L)
         )));
 
         mockMvc.perform(get("/member/blocks"))
@@ -123,6 +123,9 @@ class MemberControllerTest {
                 .andExpect(jsonPath("$.blocks[0].memberId").value(3))
                 .andExpect(jsonPath("$.blocks[0].nickname").value("차단된닉"))
                 .andExpect(jsonPath("$.blocks[0].blockedAt").exists())
+                .andExpect(jsonPath("$.blocks[0].kind").value("MEMBER"))
+                .andExpect(jsonPath("$.blocks[0].blockId").value(11))
+                .andExpect(jsonPath("$.blocks[1].kind").value("ANONYMOUS"))
                 .andExpect(jsonPath("$.blocks[1].nickname").value(org.hamcrest.Matchers.nullValue()));
     }
 
