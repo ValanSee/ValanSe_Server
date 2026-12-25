@@ -82,7 +82,7 @@ public class Vote extends BaseEntity {
     /** 비회원 글의 작성자 표시 닉네임입니다. */
     public static final String ANONYMOUS_NICKNAME = "익명";
 
-    /** 비회원 작성자의 X-Anon-Id(소문자 UUID). 회원 글이거나 claim 이 끝난 글은 NULL 입니다. 응답으로 내보내지 않습니다. */
+    /** 비회원 작성자의 X-Anon-Id(소문자 UUID). 회원이 직접 쓴 글은 NULL 이고, claim 후에도 값을 유지합니다(소유 회원 판단용). 회원 퍼지 시 NULL 로 비웁니다. 응답으로 내보내지 않습니다. */
     @Column(name = "anonymous_id", length = 100)
     private String anonymousId;
 

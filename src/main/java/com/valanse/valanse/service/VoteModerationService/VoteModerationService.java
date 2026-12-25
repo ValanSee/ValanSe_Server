@@ -42,7 +42,7 @@ public class VoteModerationService {
         }
         lockedVote.hide(LocalDateTime.now(clock));
         voteRepository.saveAndFlush(lockedVote);
-        dailyVoteLifecycleService.onVoteDeleted(lockedVote.getId());
+        dailyVoteLifecycleService.onVoteHidden(lockedVote.getId());
     }
 
     /**
@@ -52,6 +52,9 @@ public class VoteModerationService {
     public void unhide(Long voteId) {
         Vote vote = voteRepository.findById(voteId)
                 .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+        if (vote.getHiddenAt() == null) {
+            return;
+        }
         vote.unhide();
         voteRepository.saveAndFlush(vote);
         reportRepository.resetAutoHideEligibility(voteId);

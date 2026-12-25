@@ -134,6 +134,19 @@ class VoteAutoHideIntegrationTest {
     }
 
     @Test
+    @DisplayName("숨겨지지 않은 글을 unhide 해도 기존 신고 집계는 그대로다")
+    @WithMockUser(roles = "ADMIN")
+    void unhideOfVisibleVoteKeepsReportCount() {
+        Vote vote = saveVote("unhide-noop");
+        reportBy(2, vote);
+
+        moderation().unhide(vote.getId());
+
+        reportBy(1, vote);
+        assertThat(reload(vote).getHiddenAt()).isNotNull();
+    }
+
+    @Test
     @DisplayName("오늘의 밸런스 글이 숨겨지면 삭제와 같이 교체된다")
     void hiddenDailyVoteIsReplaced() {
         Vote today = saveVote("오늘 게임");

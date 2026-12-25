@@ -105,7 +105,7 @@ public class SoftDeletePurgeService {
             jdbcTemplate.update("delete from report where report_type = 'COMMENT' and target_id in (select id from comment where member_id = ?)", memberId);
             jdbcTemplate.update("delete from report where report_type = 'VOTE' and target_id in (select id from vote where member_id = ?)", memberId);
             jdbcTemplate.update("update comment set member_id = null where member_id = ?", memberId);
-            jdbcTemplate.update("update vote set member_id = null where member_id = ?", memberId);
+            jdbcTemplate.update("update vote set member_id = null, anonymous_id = null where member_id = ?", memberId);
             jdbcTemplate.update("delete from member_profile_title where member_profile_id = ?", memberId);
             jdbcTemplate.update("delete from member_profile where member_id = ?", memberId);
             jdbcTemplate.update("delete from member where id = ?", memberId);

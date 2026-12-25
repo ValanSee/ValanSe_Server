@@ -18,12 +18,16 @@ import com.valanse.valanse.repository.PointHistoryRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import jakarta.persistence.EntityManager;
+import com.valanse.valanse.service.PurgeService.SoftDeletePurgeService;
+import com.valanse.valanse.service.StorageService.StorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -58,6 +63,9 @@ class AnonymousVoteClaimVotesIntegrationTest {
     @Autowired private CommentGroupRepository commentGroupRepository;
     @Autowired private CommentRepository commentRepository;
     @Autowired private PointHistoryRepository pointHistoryRepository;
+    @Autowired private SoftDeletePurgeService purgeService;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @MockBean private StorageService storageService;
 
     private Member memberA;
     private Member memberB;
@@ -145,6 +153,49 @@ class AnonymousVoteClaimVotesIntegrationTest {
         saveVote(UUID_A);
         entityManager.clear();
         service.claim(memberA.getId(), UUID_A);
+        Vote later = saveVote(UUID_A);
+        entityManager.clear();
+
+        assertThat(service.claim(memberB.getId(), UUID_A).votesClaimed()).isEqualTo(0);
+
+        assertThat(memberIdOf(later.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("claim 한 회원이 퍼지돼도 글은 다시 비회원 글이 되지 않는다")
+    void purgedClaimerDoesNotReAnonymizeVote() throws Exception {
+        Vote vote = saveVote(UUID_A);
+        entityManager.clear();
+        service.claim(memberA.getId(), UUID_A);
+        entityManager.flush();
+        jdbcTemplate.update("update member set deleted_at = ? where id = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusDays(15)), memberA.getId());
+        entityManager.clear();
+
+        purgeService.purgeExpired(java.time.LocalDateTime.now());
+        entityManager.clear();
+
+        mockMvc.perform(get("/votes/{id}", vote.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.anonymous").value(false))
+                .andExpect(jsonPath("$.creatorNickname").value("탈퇴한 사용자"));
+        mockMvc.perform(delete("/votes/{id}/anonymous", vote.getId()).header("X-Anon-Id", UUID_A))
+                .andExpect(status().isForbidden());
+        assertThat(service.claim(memberB.getId(), UUID_A).votesClaimed()).isEqualTo(0);
+        assertThat(memberIdOf(vote.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("claim 한 회원이 글을 모두 삭제해도 다른 회원은 같은 anonymous_id 를 claim 할 수 없다")
+    void deletedClaimedVotesStillBindAnonymousId() {
+        Vote v1 = saveVote(UUID_A);
+        entityManager.clear();
+        service.claim(memberA.getId(), UUID_A);
+        entityManager.flush();
+        entityManager.clear();
+        Vote reloaded = voteRepository.findById(v1.getId()).orElseThrow();
+        reloaded.softDelete();
+        voteRepository.saveAndFlush(reloaded);
         Vote later = saveVote(UUID_A);
         entityManager.clear();
 

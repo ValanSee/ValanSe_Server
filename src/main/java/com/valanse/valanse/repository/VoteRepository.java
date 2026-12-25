@@ -35,8 +35,9 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     @Query(value = "select count(*) from vote where anonymous_ip_hash = :ipHash and created_at >= :since", nativeQuery = true)
     long countAnonymousIpCreatedSince(@Param("ipHash") String ipHash, @Param("since") LocalDateTime since);
 
-    // 이 anonymous_id 로 이미 회원에게 연결된 글의 회원 id (먼저 연결된 회원 우선 판단용)
-    @Query("select distinct v.member.id from Vote v where v.anonymousId = :anonymousId and v.member is not null")
+    // 이 anonymous_id 로 이미 회원에게 연결된 글의 회원 id (먼저 연결된 회원 우선 판단용).
+    // 네이티브 쿼리라 @Where(soft delete)를 타지 않아, 삭제된 글도 "먼저 연결된 회원"으로 센다.
+    @Query(value = "select distinct member_id from vote where anonymous_id = :anonymousId and member_id is not null", nativeQuery = true)
     List<Long> findClaimedMemberIdsByAnonymousId(@Param("anonymousId") String anonymousId);
 
     // 비회원 글을 회원 글로 이전. anonymous_id 는 유지한다(@Where 로 삭제된 글은 제외, 숨김 글은 포함).

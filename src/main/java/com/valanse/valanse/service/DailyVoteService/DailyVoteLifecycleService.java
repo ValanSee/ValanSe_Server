@@ -30,10 +30,20 @@ public class DailyVoteLifecycleService {
      */
     @Transactional
     public void onVoteDeleted(Long voteId) {
+        onVoteRemoved(voteId, "삭제된 게임");
+    }
+
+    /** 신고 누적으로 숨김 처리된 게임도 삭제와 같은 방식으로 교체하되, 알림에는 숨김 처리라고 적습니다. */
+    @Transactional
+    public void onVoteHidden(Long voteId) {
+        onVoteRemoved(voteId, "숨김 처리된 게임");
+    }
+
+    private void onVoteRemoved(Long voteId, String reason) {
         LocalDate today = LocalDate.now(clock);
         for (DailyVote row : dailyVoteRepository.findByVoteIdAndVoteDateGreaterThanEqual(voteId, today)) {
             if (row.getVoteDate().equals(today)) {
-                replaceToday(row);
+                replaceToday(row, reason);
             } else {
                 cancelReservation(row);
             }
@@ -41,7 +51,7 @@ public class DailyVoteLifecycleService {
     }
 
     // 후보가 없으면 행을 그대로 두어(스냅샷 유지) 알림만 보낸다
-    private void replaceToday(DailyVote row) {
+    private void replaceToday(DailyVote row, String reason) {
         selector.pickCandidate().ifPresentOrElse(
                 candidate -> {
                     String previousQuestion = row.getQuestionSnapshot();
@@ -49,7 +59,7 @@ public class DailyVoteLifecycleService {
                     dailyVoteRepository.save(row);
                     eventPublisher.publishEvent(DailyVoteEvent.replaced(
                             row.getVoteDate(), candidate.getId(), row.getQuestionSnapshot(),
-                            DailyVoteSource.AUTO.name(), "삭제된 게임 \"" + previousQuestion + "\" 에서 교체"));
+                            DailyVoteSource.AUTO.name(), reason + " \"" + previousQuestion + "\" 에서 교체"));
                 },
                 () -> eventPublisher.publishEvent(DailyVoteEvent.noCandidate(row.getVoteDate())));
     }

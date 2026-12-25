@@ -7,6 +7,7 @@ import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.util.AnonymousCreateLock;
 import com.valanse.valanse.common.util.AnonymousIpHasher;
 import com.valanse.valanse.common.util.AnonymousRequestUtils;
 import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
@@ -60,6 +61,7 @@ public class VoteController {
     private final AnonymousVoteService anonymousVoteService;
     private final AnonymousIpHasher anonymousIpHasher;
     private final AnonymousCreateProperties anonymousCreateProperties;
+    private final AnonymousCreateLock anonymousCreateLock;
 
     @GetMapping("/mine/created")
     @Operation(
@@ -295,7 +297,9 @@ public class VoteController {
         String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
         VoteCreateRequest voteRequest = parseVoteCreateRequest(requestJson);
         String ipHash = anonymousIpHasher.hash(AnonymousRequestUtils.clientIp(request));
-        Long voteId = voteService.createAnonymousVote(validAnonId, ipHash, voteRequest, multipartRequest.getFileMap());
+        // 서비스 트랜잭션(커밋)이 끝난 뒤에 락을 풀어야 다음 요청이 저장된 글을 보고 24시간 한도를 센다. 단일 인스턴스 보호.
+        Long voteId = anonymousCreateLock.withLocks(validAnonId, ipHash,
+                () -> voteService.createAnonymousVote(validAnonId, ipHash, voteRequest, multipartRequest.getFileMap()));
         return ResponseEntity.ok(new VoteCreateResponse(voteId));
     }
 

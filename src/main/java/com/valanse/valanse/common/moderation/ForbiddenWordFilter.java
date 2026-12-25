@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 글 생성 시 질문·선택지·썰 본문의 금칙어를 검사합니다. 공백·특수문자를 제거한 뒤 포함 여부를 봅니다.
+ * 글 생성 시 질문·선택지·썰 본문의 금칙어를 검사합니다. 공백으로 나눈 토큰마다 특수문자를 제거한 뒤 포함 여부를 봅니다.
+ * 토큰끼리 이어 붙이지 않으므로 띄어쓰기로 쪼갠 우회("시 발")는 잡지 않습니다.
  */
 @Component
 public class ForbiddenWordFilter {
