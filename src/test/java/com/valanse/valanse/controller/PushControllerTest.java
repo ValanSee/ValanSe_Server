@@ -16,10 +16,10 @@ import com.valanse.valanse.service.RefreshTokenService.RefreshTokenServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
@@ -71,7 +71,7 @@ class PushControllerTest {
     @Autowired private MemberService memberService;
     @Autowired private PushOutboxRepository outboxRepository;
     @Autowired private DailyPushService dailyPushService;
-    @MockBean private RefreshTokenServiceImpl refreshTokenService;
+    @MockitoBean private RefreshTokenServiceImpl refreshTokenService;
 
     private Member saveMember() {
         String id = "push-" + System.nanoTime();

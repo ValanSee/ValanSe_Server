@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -81,7 +81,7 @@ class PushOutboxWriterTest {
     @Autowired private MutableClock clock;
     @Autowired private PushOutboxWriter writer;
     @Autowired private CommentService commentService;
-    @SpyBean private PushOutboxWriter spyWriter;
+    @MockitoSpyBean private PushOutboxWriter spyWriter;
     @Autowired private PushOutboxRepository outboxRepository;
     @Autowired private MemberPushSettingRepository settingRepository;
     @Autowired private MemberBlockRepository blockRepository;
