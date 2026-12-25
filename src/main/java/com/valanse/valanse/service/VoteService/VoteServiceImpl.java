@@ -628,11 +628,10 @@ public class VoteServiceImpl implements VoteService {
             }
         } else {
             // 비로그인일 때만 X-Anon-Id 를 본다. 형식이 잘못된 헤더는 무시한다.
+            Optional<String> parsedAnonId = AnonymousRequestUtils.parseAnonId(anonId);
             isMine = vote.isAnonymousAuthored()
-                    && AnonymousRequestUtils.parseAnonId(anonId)
-                    .map(id -> id.equals(vote.getAnonymousId()))
-                    .orElse(false);
-            Optional<AnonymousVoteOption> anonVote = AnonymousRequestUtils.parseAnonId(anonId)
+                    && parsedAnonId.map(id -> id.equals(vote.getAnonymousId())).orElse(false);
+            Optional<AnonymousVoteOption> anonVote = parsedAnonId
                     .flatMap(id -> anonymousVoteOptionRepository.findByAnonIdAndVoteId(id, voteId));
             if (anonVote.isPresent()) {
                 hasVoted = true;

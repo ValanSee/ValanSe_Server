@@ -102,6 +102,32 @@ class MyCommentsAnonymizationIntegrationTest {
                         .value(WITHDRAWN));
     }
 
+    @Test
+    @DisplayName("GET /comments/mine - 비회원 글은 voteOwnerNickname 익명(voteOwnerAnonymous true), 탈퇴 회원 글은 탈퇴한 사용자 유지, anonymous_id 비노출")
+    void getMyComments_AnonymousVoteOwnerShownAsAnonymous() throws Exception {
+        String anonId = "33333333-3333-4333-8333-333333333333";
+        Member withdrawnOwner = saveMember("withdrawn-owner2", "탈퇴예정작성자2");
+        Comment onAnonVote = saveCommentOnNewVote(null, anonId, "비회원 글에 쓴 내 댓글");
+        Comment onWithdrawnVote = saveCommentOnNewVote(withdrawnOwner, null, "탈퇴 작성자 글에 쓴 내 댓글");
+        Comment onPurgedVote = saveCommentOnNewVote(null, null, "퍼지된 글에 쓴 내 댓글");
+        withdrawnOwner.softDelete();
+        memberProfileRepository.findByMemberId(withdrawnOwner.getId()).orElseThrow().softDelete();
+        flushAndClear();
+
+        String body = mockMvc.perform(get("/comments/mine").with(user(me.getId().toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comments.length()").value(3))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerNickname", onAnonVote.getId()).value("익명"))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerAnonymous", onAnonVote.getId()).value(true))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerId", onAnonVote.getId()).value(contains(nullValue())))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerNickname", onWithdrawnVote.getId()).value(WITHDRAWN))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerAnonymous", onWithdrawnVote.getId()).value(false))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerNickname", onPurgedVote.getId()).value(WITHDRAWN))
+                .andExpect(jsonPath("$.comments[?(@.id == %d)].voteOwnerAnonymous", onPurgedVote.getId()).value(false))
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(body).doesNotContain(anonId);
+    }
+
     private void flushAndClear() {
         entityManager.flush();
         entityManager.clear();
@@ -117,8 +143,12 @@ class MyCommentsAnonymizationIntegrationTest {
     }
 
     private Comment saveCommentOnNewVote(Member voteOwner, String content) {
+        return saveCommentOnNewVote(voteOwner, null, content);
+    }
+
+    private Comment saveCommentOnNewVote(Member voteOwner, String anonymousId, String content) {
         Vote vote = voteRepository.save(Vote.builder()
-                .member(voteOwner).title("투표").content("content")
+                .member(voteOwner).anonymousId(anonymousId).title("투표").content("content")
                 .category(VoteCategory.FOOD).totalVoteCount(0).pinType(PinType.NONE)
                 .build());
         voteOptionRepository.save(VoteOption.builder()

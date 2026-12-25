@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Getter;
 import com.valanse.valanse.domain.Comment;
 import com.valanse.valanse.domain.Member;
+import com.valanse.valanse.domain.Vote;
 import com.querydsl.core.annotations.QueryProjection;
 
 import java.time.LocalDateTime;
@@ -29,6 +30,7 @@ public class MyCommentResponseDto {
     private String voteOwnerNickname;     // 추가
     private String voteTitle;         // 추가
     private String voteOptionLabel;   // 추가
+    private Boolean voteOwnerAnonymous; // 투표 작성자가 비회원(claim 전)인지 여부
 
     /**
      * MyCommentResponseDto 의존성을 주입하거나 객체를 초기화하는 생성자입니다.
@@ -37,7 +39,7 @@ public class MyCommentResponseDto {
     public MyCommentResponseDto(Long id, String title, String content, Long memberId, String memberName,
                                 Boolean isBot, Boolean isReply, LocalDateTime createdAt, LocalDateTime voteCreatedAt,
                                 Long voteOwnerId, String voteOwnerNickname, String voteTitle,
-                                String voteOptionLabel) {
+                                String voteOptionLabel, Boolean voteOwnerAnonymous) {
         this.id = id;
         this.title = title;
         this.content = content;
@@ -49,7 +51,13 @@ public class MyCommentResponseDto {
         this.voteCreatedAt = voteCreatedAt;
         this.voteOwnerId = voteOwnerId;
         // 투표 작성자가 탈퇴(soft delete)했거나 퍼지돼 조인되지 않으면(voteOwnerId null) 공용 익명 닉네임을 적용한다.
-        this.voteOwnerNickname = voteOwnerId != null ? voteOwnerNickname : Member.WITHDRAWN_NICKNAME;
+        // 비회원 글(claim 전)이면 "익명", 그 외 작성자 없음은 "탈퇴한 사용자".
+        this.voteOwnerAnonymous = Boolean.TRUE.equals(voteOwnerAnonymous);
+        if (this.voteOwnerAnonymous) {
+            this.voteOwnerNickname = Vote.ANONYMOUS_NICKNAME;
+        } else {
+            this.voteOwnerNickname = voteOwnerId != null ? voteOwnerNickname : Member.WITHDRAWN_NICKNAME;
+        }
         this.voteTitle = voteTitle;
         this.voteOptionLabel = voteOptionLabel;
     }
@@ -82,6 +90,7 @@ public class MyCommentResponseDto {
                                 ? comment.getVoteOption().getLabel().name()
                                 : null
                 )
+                .voteOwnerAnonymous(comment.getCommentGroup().getVote().isAnonymousAuthored())
                 .build();
     }
 }

@@ -23,5 +23,7 @@ class MyCommentResponseDtoTest {
         assertThatCode(() -> MyCommentResponseDto.fromEntity(comment)).doesNotThrowAnyException();
         MyCommentResponseDto dto = MyCommentResponseDto.fromEntity(comment);
         assertThat(dto.getVoteOwnerId()).isNull();
+        assertThat(dto.getVoteOwnerAnonymous()).isTrue();
+        assertThat(dto.getVoteOwnerNickname()).isEqualTo("익명");
     }
 }
