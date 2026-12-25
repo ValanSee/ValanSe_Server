@@ -26,6 +26,7 @@ public class TrendingVoteItemResponse {
     private Integer totalParticipants;
     private String createdBy;
     private Boolean isBot;
+    private Boolean anonymous; // 비회원(claim 전) 글 여부
     private String creatorTitle;
     private LocalDateTime createdAt;
     private List<HotIssueVoteOptionDto> options;

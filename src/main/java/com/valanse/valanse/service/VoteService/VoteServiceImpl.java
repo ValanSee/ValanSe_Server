@@ -210,6 +210,17 @@ public class VoteServiceImpl implements VoteService {
                 .build();
     }
 
+    /**
+     * 작성자 표시 닉네임을 한 곳에서 결정합니다. 비회원 글은 "익명", 보이는 작성자가 없으면(탈퇴·퍼지) "탈퇴한 사용자",
+     * 그 외에는 호출처가 계산한 회원 닉네임(memberNickname)을 그대로 씁니다.
+     */
+    private String authorNickname(Vote vote, Member visibleAuthor, String memberNickname) {
+        if (vote.isAnonymousAuthored()) {
+            return Vote.ANONYMOUS_NICKNAME;
+        }
+        return visibleAuthor == null ? Member.WITHDRAWN_NICKNAME : memberNickname;
+    }
+
     private boolean isAuthorBlocked(Long blockerId, Vote vote) {
         if (blockerId == null || vote.getMember() == null || vote.getMember().getId() == null) {
             return false;
@@ -325,17 +336,18 @@ public class VoteServiceImpl implements VoteService {
         TrendingVoteScore score = selectedVote.score();
         // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 익명화해서 보여준다.
         Member creator = Member.visibleAuthorOrNull(vote.getMember());
-        String createdBy = Member.WITHDRAWN_NICKNAME;
+        String memberNickname = Member.WITHDRAWN_NICKNAME;
         String creatorTitle = null;
         Boolean creatorIsBot = creator != null && creator.isBot();
         if (creator != null) {
             if (nicknamesByMemberId.get(creator.getId()) != null) {
-                createdBy = nicknamesByMemberId.get(creator.getId());
+                memberNickname = nicknamesByMemberId.get(creator.getId());
             } else if (creator.getName() != null) {
-                createdBy = creator.getName();
+                memberNickname = creator.getName();
             }
             creatorTitle = titleNamesByMemberId.get(creator.getId());
         }
+        String createdBy = authorNickname(vote, creator, memberNickname);
 
         List<HotIssueVoteOptionDto> options = vote.getVoteOptions().stream()
                 .map(option -> HotIssueVoteOptionDto.builder()
@@ -360,6 +372,7 @@ public class VoteServiceImpl implements VoteService {
                 .totalParticipants(vote.getTotalVoteCount())
                 .createdBy(createdBy)
                 .isBot(creatorIsBot)
+                .anonymous(vote.isAnonymousAuthored())
                 .creatorTitle(creatorTitle)
                 .createdAt(vote.getCreatedAt())
                 .options(options)
@@ -566,12 +579,13 @@ public class VoteServiceImpl implements VoteService {
 
         // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 "탈퇴한 사용자"로 익명화한다.
         Member creator = Member.visibleAuthorOrNull(vote.getMember());
-        String creatorNickname = Member.WITHDRAWN_NICKNAME;
+        String memberNickname = Member.WITHDRAWN_NICKNAME;
         String creatorTitle = getEquippedTitleName(creator);
         Boolean creatorIsBot = creator != null && creator.isBot();
         if (creator != null && creator.getProfile() != null) {
-            creatorNickname = creator.getProfile().getNickname();
+            memberNickname = creator.getProfile().getNickname();
         }
+        String creatorNickname = authorNickname(vote, creator, memberNickname);
 
         List<VoteDetailResponse.VoteOptionDto> optionDtos = vote.getVoteOptions().stream()
                 .sorted(Comparator.comparing(VoteOption::getLabel)) // 선택지는 항상 A, B, C, D 순으로 노출
@@ -590,6 +604,7 @@ public class VoteServiceImpl implements VoteService {
         // 현재 로그인한 사용자 ID 가져오기
         // JwtTokenFilter에서 인증 시 SecurityContextHolder에 userId를 String으로 저장함
         Long currentUserId = null;
+        boolean isMine;
         try {
             if (SecurityContextHolder.getContext().getAuthentication() != null &&
                     SecurityContextHolder.getContext().getAuthentication().getName() != null &&
@@ -602,6 +617,9 @@ public class VoteServiceImpl implements VoteService {
 
 
         if (currentUserId != null) {
+            // 로그인 상태에서는 X-Anon-Id 를 보지 않는다. 탈퇴 익명화 전의 실제 member 기준으로 본인 여부를 판단한다.
+            final Long loginId = currentUserId;
+            isMine = vote.getMember() != null && vote.getMember().getId().equals(loginId);
             // 사용자의 투표 기록 조회
             Optional<MemberVoteOption> userVote = memberVoteOptionRepository.findByMemberIdAndVoteId(currentUserId, voteId);
             if (userVote.isPresent()) {
@@ -610,6 +628,10 @@ public class VoteServiceImpl implements VoteService {
             }
         } else {
             // 비로그인일 때만 X-Anon-Id 를 본다. 형식이 잘못된 헤더는 무시한다.
+            isMine = vote.isAnonymousAuthored()
+                    && AnonymousRequestUtils.parseAnonId(anonId)
+                    .map(id -> id.equals(vote.getAnonymousId()))
+                    .orElse(false);
             Optional<AnonymousVoteOption> anonVote = AnonymousRequestUtils.parseAnonId(anonId)
                     .flatMap(id -> anonymousVoteOptionRepository.findByAnonIdAndVoteId(id, voteId));
             if (anonVote.isPresent()) {
@@ -628,6 +650,8 @@ public class VoteServiceImpl implements VoteService {
                 .totalVoteCount(vote.getTotalVoteCount())
                 .creatorNickname(creatorNickname) // 수정된 닉네임 사용
                 .isBot(creatorIsBot)
+                .anonymous(vote.isAnonymousAuthored())
+                .isMine(isMine)
                 .creatorTitle(creatorTitle)
                 .createdAt(vote.getCreatedAt())
                 .options(optionDtos)
@@ -803,12 +827,13 @@ public class VoteServiceImpl implements VoteService {
                     // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 "탈퇴한 사용자"로 익명화한다.
                     // (삭제 권한 canDelete는 작성자 노출이 아니므로 실제 작성자 기준을 유지한다.)
                     Member author = Member.visibleAuthorOrNull(vote.getMember());
-                    String creatorNickname = Member.WITHDRAWN_NICKNAME;
+                    String memberNickname = Member.WITHDRAWN_NICKNAME;
                     if (author != null && author.getProfile() != null) {
-                        creatorNickname = author.getProfile().getNickname();
+                        memberNickname = author.getProfile().getNickname();
                     } else if (author != null && author.getName() != null) {
-                        creatorNickname = author.getName();
+                        memberNickname = author.getName();
                     }
+                    String creatorNickname = authorNickname(vote, author, memberNickname);
 
                     List<VoteListResponse.VoteOptionListDto> optionListDtos = vote.getVoteOptions().stream()
                             .sorted(Comparator.comparing(VoteOption::getLabel)) // 선택지는 항상 A, B, C, D 순으로 노출
@@ -839,6 +864,7 @@ public class VoteServiceImpl implements VoteService {
                             .authorId(author != null ? author.getId() : null)
                             .nickname(creatorNickname)
                             .isBot(author != null && author.isBot())
+                            .anonymous(vote.isAnonymousAuthored())
                             .member_title(author != null
                                     ? equippedTitleNamesByMemberId.get(author.getId())
                                     : null)

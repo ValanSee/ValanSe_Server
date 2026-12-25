@@ -58,6 +58,8 @@ public class MyCommentResponseDto {
      * MyCommentResponseDto의 fromEntity 기능을 수행하는 메서드입니다.
      */
     public static MyCommentResponseDto fromEntity(Comment comment) {
+        // 비회원 글·퍼지된 글은 작성자(member)가 없으므로 null 안전하게 다룬다.
+        Member voteOwner = comment.getCommentGroup().getVote().getMember();
         return MyCommentResponseDto.builder()
                 .id(comment.getId())
                 .title(comment.getTitle())
@@ -68,10 +70,10 @@ public class MyCommentResponseDto {
                 .isReply(comment.getParent() != null)
                 .createdAt(comment.getCreatedAt())  // 댓글 생성 시간
                 .voteCreatedAt(comment.getCommentGroup().getVote().getCreatedAt())  // 투표 생성 시간
-                .voteOwnerId(comment.getCommentGroup().getVote().getMember().getId())
+                .voteOwnerId(voteOwner != null ? voteOwner.getId() : null)
                 .voteOwnerNickname(
-                        comment.getCommentGroup().getVote().getMember().getProfile() != null
-                                ? comment.getCommentGroup().getVote().getMember().getProfile().getNickname()
+                        voteOwner != null && voteOwner.getProfile() != null
+                                ? voteOwner.getProfile().getNickname()
                                 : null
                 )
                 .voteTitle(comment.getCommentGroup().getVote().getTitle())
