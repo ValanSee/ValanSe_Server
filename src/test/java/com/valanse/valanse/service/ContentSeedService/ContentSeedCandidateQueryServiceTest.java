@@ -139,6 +139,20 @@ class ContentSeedCandidateQueryServiceTest {
     }
 
     @Test
+    @DisplayName("숨긴 글은 상호작용 후보에서 제외한다")
+    void findInteractionCandidates_ExcludesHiddenVotes() {
+        Member creator = saveMember("hidden-creator", false);
+        Vote normalVote = saveVoteWithOptions(creator, "normal", VoteCategory.FOOD, 2);
+        Vote hiddenVote = saveVoteWithOptions(creator, "hidden", VoteCategory.FOOD, 2);
+        jdbcTemplate.update("update vote set hidden_at = ? where id = ?", LocalDateTime.now(), hiddenVote.getId());
+        Member bot = saveMember("content-seed-bot-102", true);
+
+        List<CandidatePost> result = candidateQueryService.findInteractionCandidates(bot.getId(), Set.of(bot.getId()));
+
+        assertThat(result).extracting(CandidatePost::id).containsExactly(normalVote.getId());
+    }
+
+    @Test
     @DisplayName("applyRecencyLimit=false(관리자 댓글 전용 수동 실행)이면 targetVoteLookbackDays보다 오래된 게시글도 후보에 포함한다")
     void findInteractionCandidates_WithRecencyLimitDisabled_IncludesOldVotes() {
         Member creator = saveMember("recency-disabled-creator", false);

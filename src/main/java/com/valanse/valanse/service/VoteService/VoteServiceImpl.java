@@ -98,15 +98,15 @@ public class VoteServiceImpl implements VoteService {
 
        if (isAllCategory) {
            votes = sort.equals("latest") ?
-                   voteRepository.findSliceByMemberOrderByCreatedAtDesc(member, pageable) :
-                   voteRepository.findSliceByMemberOrderByCreatedAtAsc(member, pageable);
+                   voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtDesc(member, pageable) :
+                   voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtAsc(member, pageable);
        } else {
            if (category == null)
                throw new ApiException(VoteErrorMessage.CATEGORY_REQUIRED.message(), HttpStatus.BAD_REQUEST);
 
            votes = sort.equals("latest") ?
-                   voteRepository.findSliceByMemberAndCategoryOrderByCreatedAtDesc(member, category, pageable) :
-                   voteRepository.findSliceByMemberAndCategoryOrderByCreatedAtAsc(member, category, pageable);
+                   voteRepository.findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtDesc(member, category, pageable) :
+                   voteRepository.findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtAsc(member, category, pageable);
        }
 
        return toPagedVoteResponse(votes, pageable);
@@ -188,6 +188,7 @@ public class VoteServiceImpl implements VoteService {
 
         // 고정 투표라도 로그인 회원이 차단한 작성자의 투표면 노출하지 않는다.
         Optional<Vote> pinnedVote = voteRepository.findByPinType(PinType.TRENDING)
+                .filter(vote -> vote.getHiddenAt() == null)
                 .filter(vote -> !isAuthorBlocked(blockerId, vote));
         List<SelectedTrendingVote> selectedVotes = selectTrendingVotes(
                 rankedScores,
@@ -576,6 +577,9 @@ public class VoteServiceImpl implements VoteService {
     public VoteDetailResponse getVoteDetailById(Long voteId, String anonId) {
         Vote vote = voteRepository.findById(voteId)
                 .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+        if (vote.getHiddenAt() != null) {
+            throw new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND);
+        }
 
         // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 "탈퇴한 사용자"로 익명화한다.
         Member creator = Member.visibleAuthorOrNull(vote.getMember());

@@ -47,26 +47,26 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     // 내가 생성한 투표
     List<Vote> findAllByMemberOrderByCreatedAtDesc(Member member);
     List<Vote> findAllByMemberOrderByCreatedAtAsc(Member member);
-    Slice<Vote> findSliceByMemberOrderByCreatedAtDesc(Member member, Pageable pageable);
-    Slice<Vote> findSliceByMemberOrderByCreatedAtAsc(Member member, Pageable pageable);
+    Slice<Vote> findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtDesc(Member member, Pageable pageable);
+    Slice<Vote> findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtAsc(Member member, Pageable pageable);
 
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category ORDER BY v.createdAt DESC")
     List<Vote> findAllByMemberVotedAndCategoryOrderByCreatedAtDesc(@Param("member") Member member, @Param("category") VoteCategory category);
 
-    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) ORDER BY v.createdAt DESC")
+    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) AND v.hiddenAt IS NULL ORDER BY v.createdAt DESC")
     Slice<Vote> findSliceByMemberVotedAndCategoryOrderByCreatedAtDesc(@Param("member") Member member, @Param("category") VoteCategory category, Pageable pageable);
 
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category ORDER BY v.createdAt ASC")
     List<Vote> findAllByMemberVotedAndCategoryOrderByCreatedAtAsc(@Param("member") Member member, @Param("category") VoteCategory category);
 
-    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) ORDER BY v.createdAt ASC")
+    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) AND v.hiddenAt IS NULL ORDER BY v.createdAt ASC")
     Slice<Vote> findSliceByMemberVotedAndCategoryOrderByCreatedAtAsc(@Param("member") Member member, @Param("category") VoteCategory category, Pageable pageable);
 
     List<Vote> findAllByMemberAndCategoryOrderByCreatedAtDesc(Member member, VoteCategory category);
-    Slice<Vote> findSliceByMemberAndCategoryOrderByCreatedAtDesc(Member member, VoteCategory category, Pageable pageable);
+    Slice<Vote> findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtDesc(Member member, VoteCategory category, Pageable pageable);
 
     List<Vote> findAllByMemberAndCategoryOrderByCreatedAtAsc(Member member, VoteCategory category);
-    Slice<Vote> findSliceByMemberAndCategoryOrderByCreatedAtAsc(Member member, VoteCategory category, Pageable pageable);
+    Slice<Vote> findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtAsc(Member member, VoteCategory category, Pageable pageable);
 
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND v.category = :category ORDER BY v.createdAt DESC")
     List<Vote> findAllByMemberVotedAndCategoryOrderByCreatedAtDesc(@Param("member") Member member, @Param("category") String category);
@@ -77,13 +77,13 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member ORDER BY v.createdAt DESC")
     List<Vote> findAllByMemberVotedOrderByCreatedAtDesc(@Param("member") Member member);
 
-    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) ORDER BY v.createdAt DESC")
+    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) AND v.hiddenAt IS NULL ORDER BY v.createdAt DESC")
     Slice<Vote> findSliceByMemberVotedOrderByCreatedAtDesc(@Param("member") Member member, Pageable pageable);
 
     @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member ORDER BY v.createdAt ASC")
     List<Vote> findAllByMemberVotedOrderByCreatedAtAsc(@Param("member") Member member);
 
-    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) ORDER BY v.createdAt ASC")
+    @Query("SELECT DISTINCT v FROM Vote v JOIN v.voteOptions vo JOIN vo.memberVoteOptions mvo WHERE mvo.member = :member AND NOT EXISTS (SELECT 1 FROM MemberBlock mb WHERE mb.blocker = :member AND mb.blocked = v.member) AND v.hiddenAt IS NULL ORDER BY v.createdAt ASC")
     Slice<Vote> findSliceByMemberVotedOrderByCreatedAtAsc(@Param("member") Member member, Pageable pageable);
 
     // 특정 카테고리에 해당하는 투표를 페이징하여 조회
@@ -106,7 +106,7 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     List<String> findAllActiveTitles();
 
     // 오늘의 밸런스 자동 선정 후보: 최근 생성(createdAfterUtc 이후) 최신순
-    @Query("select v from Vote v where v.deletedAt is null and v.createdAt >= :createdAfterUtc " +
+    @Query("select v from Vote v where v.deletedAt is null and v.hiddenAt is null and not (v.member is null and v.anonymousId is not null) and v.createdAt >= :createdAfterUtc " +
             "and size(v.voteOptions) = 2 " +
             "and not exists (select 1 from DailyVote dv where dv.voteId = v.id) " +
             "and not exists (select 1 from Report r where r.reportType = com.valanse.valanse.domain.enums.ReportType.VOTE and r.targetId = v.id) " +
@@ -114,7 +114,7 @@ public interface VoteRepository extends JpaRepository<Vote, Long>, VoteRepositor
     List<Vote> findDailyCandidatesRecent(@Param("createdAfterUtc") LocalDateTime createdAfterUtc, Pageable pageable);
 
     // 오늘의 밸런스 자동 선정 후보: 기간 제한 없이 반응성 점수 내림차순
-    @Query("select v from Vote v where v.deletedAt is null " +
+    @Query("select v from Vote v where v.deletedAt is null and v.hiddenAt is null and not (v.member is null and v.anonymousId is not null) " +
             "and size(v.voteOptions) = 2 " +
             "and not exists (select 1 from DailyVote dv where dv.voteId = v.id) " +
             "and not exists (select 1 from Report r where r.reportType = com.valanse.valanse.domain.enums.ReportType.VOTE and r.targetId = v.id) " +

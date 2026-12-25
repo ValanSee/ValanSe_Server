@@ -216,6 +216,7 @@ public class ContentSeedCandidateQueryService {
             LocalDateTime since = LocalDateTime.now(clock).minusDays(properties.getTargetVoteLookbackDays());
             where.and(vote.createdAt.goe(since));
         }
+        where.and(vote.hiddenAt.isNull());
         where.and(member.isNull().or(member.id.ne(botMemberId)));
 
         // 이 봇이 이미 투표한 게시글 제외.
