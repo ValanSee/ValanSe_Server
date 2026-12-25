@@ -964,6 +964,29 @@ public class VoteServiceImpl implements VoteService {
             throw new ApiException(VoteErrorMessage.DELETE_PERMISSION_DENIED.message(), HttpStatus.FORBIDDEN);
         }
 
+        softDeleteVote(vote);
+    }
+
+    /**
+     * 비회원이 자신이 쓴 글(claim 전)을 소프트 삭제합니다. 숨김 처리된 글도 본인은 삭제할 수 있습니다.
+     */
+    @Override
+    @Transactional
+    public void deleteAnonymousVote(Long voteId, String anonId) {
+        Vote vote = voteRepository.findById(voteId)
+                .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+
+        if (!vote.isAnonymousAuthored() || !vote.getAnonymousId().equals(anonId)) {
+            throw new ApiException(VoteErrorMessage.DELETE_PERMISSION_DENIED.message(), HttpStatus.FORBIDDEN);
+        }
+
+        softDeleteVote(vote);
+    }
+
+    /**
+     * 회원/비회원 삭제가 공유하는 소프트 삭제 후처리입니다.
+     */
+    private void softDeleteVote(Vote vote) {
         // 고정된 투표가 삭제되면 핀을 해제해, 삭제된 행이 pin_type UNIQUE 슬롯을
         // 계속 점유해 새 고정을 막는 일이 없게 한다.
         vote.unpin();
@@ -971,7 +994,7 @@ public class VoteServiceImpl implements VoteService {
         vote.softDelete();
         voteRepository.save(vote);
         // 오늘의 밸런스로 쓰이던 게임이면 교체/예약 해제
-        dailyVoteLifecycleService.onVoteDeleted(voteId);
+        dailyVoteLifecycleService.onVoteDeleted(vote.getId());
     }
 
     @Override

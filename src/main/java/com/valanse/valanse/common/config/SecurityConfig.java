@@ -133,6 +133,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/comments/*").authenticated()
 
                         // DELETE - 인증 필요 (삭제)
+                        .requestMatchers(HttpMethod.DELETE, "/votes/*/anonymous").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/votes/*").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/comments/*").authenticated()
 

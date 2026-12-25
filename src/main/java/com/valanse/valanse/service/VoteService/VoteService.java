@@ -40,6 +40,8 @@ public interface VoteService {
     VoteListResponse getVotesByCategoryAndSort(
             Member loginUser, String category, String sort, String cursor, int size, Boolean isBot);
     void deleteVote(Long userId, Long voteId);
+
+    void deleteAnonymousVote(Long voteId, String anonId);
     // 관리자의 고정 기능
     void updatePinStatus(Member member, Long voteId, PinType pinType);
 }

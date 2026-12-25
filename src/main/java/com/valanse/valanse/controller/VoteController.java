@@ -362,6 +362,19 @@ public ResponseEntity<VoteListResponse> getVotes(
     }
 
     /**
+     * 비회원이 자신이 쓴 글을 삭제합니다. X-Anon-Id 가 글의 anonymous_id 와 같아야 합니다.
+     */
+    @DeleteMapping("/{voteId}/anonymous")
+    @Operation(summary = "비회원 투표 삭제", description = "X-Anon-Id 로 식별되는 비회원이 자신이 쓴 글을 삭제합니다.")
+    public ResponseEntity<Void> deleteAnonymousVote(
+            @PathVariable("voteId") Long voteId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        voteService.deleteAnonymousVote(voteId, validAnonId);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
      * 관리자 권한으로 투표의 트렌딩 고정 상태를 변경하는 메서드입니다.
      */
     @PatchMapping("/{voteId}/pin")
