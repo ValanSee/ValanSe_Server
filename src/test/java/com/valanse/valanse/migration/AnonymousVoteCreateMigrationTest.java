@@ -24,7 +24,7 @@ class AnonymousVoteCreateMigrationTest {
 
     @Test
     void vote_에_비회원_컬럼이_생기고_기존_행은_NULL() throws Exception {
-        migrate("22");
+        migrate("24");
         try (Connection conn = connect(); Statement st = conn.createStatement()) {
             st.execute("INSERT INTO vote (created_at, updated_at, title, pin_type) VALUES (NOW(6), NOW(6), '기존 글', NULL)");
         }
@@ -42,7 +42,7 @@ class AnonymousVoteCreateMigrationTest {
 
     @Test
     void 기존_신고는_자동숨김_집계에서_빠지고_새_신고는_들어간다() throws Exception {
-        migrate("22");
+        migrate("24");
         try (Connection conn = connect(); Statement st = conn.createStatement()) {
             st.execute("INSERT INTO report (created_at, updated_at, report_type, target_id, reason) "
                     + "VALUES (NOW(6), NOW(6), 'VOTE', 1, 'SPAM')");
