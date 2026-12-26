@@ -7,15 +7,15 @@ import com.valanse.valanse.repository.PointHistoryRepository;
 import com.valanse.valanse.repository.VoteOptionRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import com.valanse.valanse.service.StorageService.StorageService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
@@ -56,7 +56,7 @@ class AnonymousVoteCreateControllerTest {
     @Autowired private PointHistoryRepository pointHistoryRepository;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private EntityManager entityManager;
-    @MockBean private StorageService storageService;
+    @MockitoBean private StorageService storageService;
 
     private MockMultipartHttpServletRequestBuilder req(String json, String anonId, String xff) {
         MockMultipartHttpServletRequestBuilder b = multipart("/votes/anonymous");

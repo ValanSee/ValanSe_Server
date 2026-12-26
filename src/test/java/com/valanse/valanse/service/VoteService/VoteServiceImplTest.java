@@ -914,7 +914,7 @@ class VoteServiceImplTest {
         Slice<Vote> slice = new SliceImpl<>(List.of(myVote), pageable, false);
 
         when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
-        when(voteRepository.findSliceByMemberOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
         when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(1L)))
                 .thenReturn(List.of());
 

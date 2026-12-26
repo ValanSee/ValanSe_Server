@@ -2,7 +2,7 @@ package com.valanse.valanse.migration;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AnonymousVoteCreateMigrationTest {
 
     @Container
-    private final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0");
 
     @Test
     void vote_에_비회원_컬럼이_생기고_기존_행은_NULL() throws Exception {
