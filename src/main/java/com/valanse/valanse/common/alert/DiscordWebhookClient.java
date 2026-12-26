@@ -54,6 +54,10 @@ public class DiscordWebhookClient {
         sendWithRetry("weekly-ranking:" + event.type() + ":" + event.weekStart(), payload(event));
     }
 
+    public void send(PushDispatchEvent event) {
+        sendWithRetry("push-dispatch", payload(event));
+    }
+
     private void sendWithRetry(String correlationId, Map<String, Object> payload) {
         if (!StringUtils.hasText(properties.getWebhookUrl())) {
             throw new IllegalStateException("Discord webhook URL is not configured.");
@@ -262,6 +266,24 @@ public class DiscordWebhookClient {
             case REPLACED, RESERVATION_CANCELLED -> 0xF1C40F;
             case NO_CANDIDATE, SETTLE_FAILED -> 0xE74C3C;
         };
+    }
+
+    private Map<String, Object> payload(PushDispatchEvent event) {
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(field("연속 실패", event.consecutiveFailures() + "회", true));
+        if (StringUtils.hasText(event.detail())) {
+            fields.add(field("오류", event.detail(), false));
+        }
+        Map<String, Object> embed = Map.of(
+                "title", "푸시 발송 스케줄러 연속 실패",
+                "color", 0xE74C3C,
+                "fields", fields
+        );
+        return Map.of(
+                "username", "ValanSe Push",
+                "embeds", List.of(embed),
+                "allowed_mentions", Map.of("parse", List.of())
+        );
     }
 
     private Map<String, Object> payload(WeeklyRankingEvent event) {

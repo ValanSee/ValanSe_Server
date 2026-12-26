@@ -56,6 +56,8 @@ class CommentServiceImplTest {
     private CommentLikeRepository commentLikeRepository;
     @Mock
     private PointService pointService;
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     private Member member;
     private Vote vote;

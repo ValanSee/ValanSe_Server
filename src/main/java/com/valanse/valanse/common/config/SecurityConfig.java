@@ -138,6 +138,9 @@ public class SecurityConfig {
                         // PATCH
                         .requestMatchers(HttpMethod.PATCH, "/votes/*/pin").hasRole("ADMIN")
 
+                        // 푸시 기기 등록·설정 (비로그인 허용, 로그인 여부는 컨트롤러에서 판단)
+                        .requestMatchers("/push/**").permitAll()
+
                         // 회원 관련
                         .requestMatchers("/member/**").authenticated()
 
