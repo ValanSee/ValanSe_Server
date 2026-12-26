@@ -98,6 +98,12 @@ dependencies {
     implementation 'com.anthropic:anthropic-java:2.57.0'
     implementation 'com.google.auth:google-auth-library-oauth2-http:1.30.0'
 
+    // FCM 푸시 발송
+    // jackson-dataformat-xml 이 딸려오면 응답 콘텐츠 협상에 XML 변환기가 끼므로 제외한다(JSON 응답 유지)
+    implementation('com.google.firebase:firebase-admin:9.12.0') {
+        exclude group: 'com.fasterxml.jackson.dataformat', module: 'jackson-dataformat-xml'
+    }
+
 }
 
 // QueryDSL 설정
