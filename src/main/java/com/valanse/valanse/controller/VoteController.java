@@ -5,7 +5,9 @@ import tools.jackson.databind.ObjectMapper;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.auth.SecurityUtils;
+import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.util.AnonymousCreateLock;
 import com.valanse.valanse.common.util.AnonymousIpHasher;
 import com.valanse.valanse.common.util.AnonymousRequestUtils;
 import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
@@ -58,6 +60,8 @@ public class VoteController {
     private final ObjectMapper objectMapper;
     private final AnonymousVoteService anonymousVoteService;
     private final AnonymousIpHasher anonymousIpHasher;
+    private final AnonymousCreateProperties anonymousCreateProperties;
+    private final AnonymousCreateLock anonymousCreateLock;
 
     @GetMapping("/mine/created")
     @Operation(
@@ -187,7 +191,9 @@ public class VoteController {
             summary = "익명 투표를 로그인 회원 표로 이전",
             description = "로그인 직후 호출합니다. X-Anon-Id 헤더(UUID, 형식이 아니면 400)의 익명 투표를 현재 회원에게 옮깁니다. " +
                     "회원 표가 없으면 같은 선택지로 회원 표를 만들고(claimed), 이미 있으면 회원 표를 유지하고 익명 표를 빼며(merged), " +
-                    "삭제된 투표의 익명 표는 지우기만 합니다(dropped). 다시 호출하면 (0,0,0) 입니다. 포인트·오늘의 밸런스 참여는 소급하지 않습니다."
+                    "삭제된 투표의 익명 표는 지우기만 합니다(dropped). 다시 호출하면 (0,0,0) 입니다. 포인트·오늘의 밸런스 참여는 소급하지 않습니다. " +
+                    "같은 X-Anon-Id 로 올린 비회원 글도 회원 글로 옮기고 그 수를 votesClaimed 로 돌려줍니다(anonymous_id 는 유지, 포인트·랭킹 소급 없음, " +
+                    "이미 다른 회원이 연결한 anonymous_id 면 0)."
     )
     /**
      * 이 브라우저의 익명 투표를 로그인한 회원에게 이전하는 메서드입니다.
@@ -225,7 +231,7 @@ public class VoteController {
             @RequestBody VoteCreateRequest request
     ) {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
-        Long voteId = voteService.createVote(userId, request);
+        Long voteId = voteService.createVote(userId, request, Map.of());
         return ResponseEntity.ok(new VoteCreateResponse(voteId));
     }
 
@@ -256,6 +262,44 @@ public class VoteController {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
         Map<String, MultipartFile> optionImageFiles = multipartRequest.getFileMap();
         Long voteId = voteService.createVote(userId, request, optionImageFiles);
+        return ResponseEntity.ok(new VoteCreateResponse(voteId));
+    }
+
+    @Operation(
+            summary = "비회원 투표 생성",
+            description = "로그인 없이 투표를 생성합니다. X-Anon-Id 헤더(UUID, 형식이 아니면 400)가 필요하며, 로그인 토큰이 함께 와도 비회원 글로 저장합니다. " +
+                    "request 파트에 JSON을 넣고, options[].imageKey와 같은 이름의 파일 파트를 첨부하세요. " +
+                    "예: imageKey가 option-a-image이면 option-a-image 파일 칸에 이미지를 첨부합니다. 이미지가 없는 옵션은 imageKey를 생략하세요. " +
+                    "같은 X-Anon-Id 는 24시간에 3개, 같은 IP 는 10개까지 올릴 수 있고 넘으면 429 입니다. " +
+                    "비상 스위치(anonymous-create.enabled)가 꺼져 있으면 403 입니다. 금칙어가 있으면 400 입니다. 포인트는 지급하지 않습니다.",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                            schema = @Schema(implementation = VoteCreateMultipartRequest.class),
+                            encoding = @Encoding(
+                                    name = "request",
+                                    contentType = MediaType.APPLICATION_JSON_VALUE
+                            )
+                    )
+            )
+    )
+    @PostMapping(value = "/anonymous", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<VoteCreateResponse> createAnonymousVoteWithImages(
+            @RequestParam("request") String requestJson,
+            MultipartHttpServletRequest multipartRequest,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId,
+            HttpServletRequest request
+    ) {
+        if (!anonymousCreateProperties.isEnabled()) {
+            throw new ApiException(VoteErrorMessage.ANONYMOUS_CREATE_DISABLED.message(), HttpStatus.FORBIDDEN);
+        }
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        VoteCreateRequest voteRequest = parseVoteCreateRequest(requestJson);
+        String ipHash = anonymousIpHasher.hash(AnonymousRequestUtils.clientIp(request));
+        // 서비스 트랜잭션(커밋)이 끝난 뒤에 락을 풀어야 다음 요청이 저장된 글을 보고 24시간 한도를 센다. 단일 인스턴스 보호.
+        Long voteId = anonymousCreateLock.withLocks(validAnonId, ipHash,
+                () -> voteService.createAnonymousVote(validAnonId, ipHash, voteRequest, multipartRequest.getFileMap()));
         return ResponseEntity.ok(new VoteCreateResponse(voteId));
     }
 
@@ -320,6 +364,19 @@ public ResponseEntity<VoteListResponse> getVotes(
     public ResponseEntity<Void> deleteVote(@PathVariable("voteId") Long voteId) {
         Long userId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
         voteService.deleteVote(userId, voteId);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 비회원이 자신이 쓴 글을 삭제합니다. X-Anon-Id 가 글의 anonymous_id 와 같아야 합니다.
+     */
+    @DeleteMapping("/{voteId}/anonymous")
+    @Operation(summary = "비회원 투표 삭제", description = "X-Anon-Id 로 식별되는 비회원이 자신이 쓴 글을 삭제합니다.")
+    public ResponseEntity<Void> deleteAnonymousVote(
+            @PathVariable("voteId") Long voteId,
+            @RequestHeader(value = "X-Anon-Id", required = false) String anonId) {
+        String validAnonId = AnonymousRequestUtils.requireAnonId(anonId);
+        voteService.deleteAnonymousVote(voteId, validAnonId);
         return ResponseEntity.ok().build();
     }
 

@@ -151,7 +151,8 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom {
                         voteOwner.id,
                         voteOwnerProfile.nickname,
                         vote.title,
-                        voteOption.label.stringValue()
+                        voteOption.label.stringValue(),
+                        vote.member.isNull().and(vote.anonymousId.isNotNull())
                 ))
                 .from(comment)
                 .join(comment.member, member)

@@ -588,4 +588,35 @@ public class VoteControllerTest {
         Vote pinnedVote = voteRepository.findById(vote.getId()).orElseThrow();
         assertThat(pinnedVote.getPinType()).isEqualTo(PinType.TRENDING);
     }
+
+    @Test
+    @DisplayName("멀티파트 글 생성에 금칙어가 있으면 400이고 글이 저장되지 않는다.")
+    void createVoteMultipart_forbiddenWord_400() throws Exception {
+        long before = voteRepository.count();
+        String json = "{\"title\":\"씨발 뭐먹지\",\"options\":[\"짜장\",\"짬뽕\"],\"category\":\"FOOD\"}";
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/votes")
+                        .param("request", json)
+                        .with(user(member1Id.toString())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("올릴 수 없는 표현이 있어요"));
+
+        assertThat(voteRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("JSON 글 생성에 금칙어가 있으면 400이고 글이 저장되지 않는다.")
+    void createVoteJson_forbiddenWord_400() throws Exception {
+        long before = voteRepository.count();
+        String json = "{\"title\":\"씨발 뭐먹지\",\"options\":[\"짜장\",\"짬뽕\"],\"category\":\"FOOD\"}";
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/votes")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json)
+                        .with(user(member1Id.toString())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("올릴 수 없는 표현이 있어요"));
+
+        assertThat(voteRepository.count()).isEqualTo(before);
+    }
 }

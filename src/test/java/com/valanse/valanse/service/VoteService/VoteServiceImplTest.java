@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -83,6 +84,7 @@ class VoteServiceImplTest {
     @Mock private Clock clock;
     @Mock private DailyVoteParticipationService dailyVoteParticipationService;
     @Mock private DailyVoteLifecycleService dailyVoteLifecycleService;
+    @Spy private com.valanse.valanse.common.moderation.ForbiddenWordFilter forbiddenWordFilter = new com.valanse.valanse.common.moderation.ForbiddenWordFilter();
 
     @Test
     @DisplayName("트렌딩 기간이 허용 범위를 벗어나면 예외가 발생한다")
@@ -295,6 +297,22 @@ class VoteServiceImplTest {
 
         verify(commentGroupRepository).save(any(CommentGroup.class));
         verify(pointService, times(1)).givePoint(any(), any());
+    }
+
+    @Test
+    @DisplayName("시드 전용 2-인자 createVote 는 금칙어 필터를 적용하지 않는다")
+    void seedCreatePathSkipsForbiddenWordFilter() {
+        Member member = new Member();
+        VoteCreateRequest request = VoteCreateRequest.builder()
+                .title("섹스")
+                .options(List.of(VoteCreateRequest.OptionRequest.builder().key("A").content("씨발").build()))
+                .category(VoteCategory.ALL)
+                .build();
+        Vote savedVote = Vote.builder().id(101L).title("섹스").member(member).build();
+        when(memberRepository.findByIdAndDeletedAtIsNull(any())).thenReturn(Optional.of(member));
+        when(voteRepository.save(any())).thenReturn(savedVote);
+
+        assertThat(voteService.createVote(1L, request)).isEqualTo(101L);
     }
 
     @Test
@@ -896,7 +914,7 @@ class VoteServiceImplTest {
         Slice<Vote> slice = new SliceImpl<>(List.of(myVote), pageable, false);
 
         when(memberRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(me));
-        when(voteRepository.findSliceByMemberOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
+        when(voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtDesc(me, pageable)).thenReturn(slice);
         when(memberProfileTitleRepository.findAllEquippedWithTitleByMemberIds(List.of(1L)))
                 .thenReturn(List.of());
 

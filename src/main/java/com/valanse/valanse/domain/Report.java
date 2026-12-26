@@ -43,4 +43,9 @@ public class Report extends BaseEntity {
 
     @Column(columnDefinition = "TEXT")
     private String content;
+
+    /** 자동 숨김 집계에 포함되는 신고인지 여부입니다. 배포 이전 신고는 FALSE(소급 없음)입니다. */
+    @Builder.Default
+    @Column(name = "counts_toward_auto_hide", nullable = false)
+    private boolean countsTowardAutoHide = true;
 }

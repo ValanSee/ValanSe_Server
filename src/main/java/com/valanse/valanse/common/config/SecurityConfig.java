@@ -98,6 +98,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/admin/content-seed/comments/run").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/admin/search-keywords/collect").hasRole("ADMIN")
                         .requestMatchers("/admin/daily-votes", "/admin/daily-votes/**").hasRole("ADMIN")
+                        .requestMatchers("/admin/votes/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/report").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/report/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/member/titles/admin").hasRole("ADMIN")
@@ -120,6 +121,7 @@ public class SecurityConfig {
 
                         // POST - 인증 필요 (로그인해야 가능)
                         .requestMatchers(HttpMethod.POST, "/votes").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/votes/anonymous").permitAll()
                         .requestMatchers(HttpMethod.POST, "/votes/*/vote-options/*/anonymous").permitAll()
                         .requestMatchers(HttpMethod.POST, "/votes/anonymous/claim").authenticated()
                         .requestMatchers(HttpMethod.POST, "/votes/*/vote-options/*").authenticated()
@@ -132,6 +134,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/comments/*").authenticated()
 
                         // DELETE - 인증 필요 (삭제)
+                        .requestMatchers(HttpMethod.DELETE, "/votes/*/anonymous").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/votes/*").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/comments/*").authenticated()
 
