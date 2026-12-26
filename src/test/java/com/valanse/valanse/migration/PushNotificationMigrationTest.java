@@ -30,6 +30,47 @@ class PushNotificationMigrationTest {
             assertThat(tableCount(conn, "push_device")).isEqualTo(1);
             assertThat(tableCount(conn, "member_push_setting")).isEqualTo(1);
             assertThat(tableCount(conn, "push_outbox")).isEqualTo(1);
+            assertThat(tableCount(conn, "push_outbox_comment")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void 묶음_댓글_기록은_한_행에_같은_댓글을_한_번만_저장한다() throws Exception {
+        migrateToLatest();
+
+        try (Connection conn = connect(); Statement st = conn.createStatement()) {
+            long outboxId = insertOutbox(st, "k-comment");
+            String sql = "INSERT INTO push_outbox_comment (outbox_id, comment_id, created_at) "
+                    + "VALUES (" + outboxId + ", 100, NOW(6))";
+            st.execute(sql);
+            assertThatThrownBy(() -> st.execute(sql)).isInstanceOf(SQLIntegrityConstraintViolationException.class);
+        }
+    }
+
+    @Test
+    void 대기열_삭제시_묶음_댓글_기록도_같이_삭제된다() throws Exception {
+        migrateToLatest();
+
+        try (Connection conn = connect(); Statement st = conn.createStatement()) {
+            long outboxId = insertOutbox(st, "k-cascade");
+            st.execute("INSERT INTO push_outbox_comment (outbox_id, comment_id, created_at) "
+                    + "VALUES (" + outboxId + ", 100, NOW(6)), (" + outboxId + ", 101, NOW(6))");
+
+            st.execute("DELETE FROM push_outbox WHERE id = " + outboxId);
+
+            try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM push_outbox_comment")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isZero();
+            }
+        }
+    }
+
+    private long insertOutbox(Statement st, String dedupeKey) throws SQLException {
+        st.execute("INSERT INTO push_outbox (type, group_key, title, body, link, send_after, status, dedupe_key, created_at) "
+                + "VALUES ('COMMENT', 'g', '발란세', '본문', '/', NOW(6), 'PENDING', '" + dedupeKey + "', NOW(6))");
+        try (ResultSet rs = st.executeQuery("SELECT LAST_INSERT_ID()")) {
+            rs.next();
+            return rs.getLong(1);
         }
     }
 

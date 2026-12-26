@@ -4,6 +4,7 @@ import com.valanse.valanse.common.config.PushProperties;
 import com.valanse.valanse.domain.MemberPushSetting;
 import com.valanse.valanse.domain.PushDevice;
 import com.valanse.valanse.domain.PushOutbox;
+import com.valanse.valanse.domain.PushOutboxComment;
 import com.valanse.valanse.domain.enums.PushPlatform;
 import com.valanse.valanse.domain.enums.PushStatus;
 import com.valanse.valanse.domain.enums.PushType;
@@ -13,6 +14,7 @@ import com.valanse.valanse.repository.CommentRepository;
 import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
+import com.valanse.valanse.repository.PushOutboxCommentRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +60,7 @@ class PushDispatchServiceTest {
     private static final long MEMBER = 9001L;
 
     @Autowired private PushOutboxRepository outboxRepository;
+    @Autowired private PushOutboxCommentRepository outboxCommentRepository;
     @Autowired private PushDeviceRepository deviceRepository;
     @Autowired private MemberPushSettingRepository settingRepository;
 
@@ -80,6 +83,7 @@ class PushDispatchServiceTest {
 
     @AfterEach
     void cleanUp() {
+        outboxCommentRepository.deleteAll();
         outboxRepository.deleteAll();
         deviceRepository.deleteAll();
         settingRepository.deleteAll();
@@ -92,8 +96,8 @@ class PushDispatchServiceTest {
     private PushDispatchService newService(Optional<PushSender> pushSender, PushOutboxRepository outbox,
                                            PushDeviceRepository devices, LocalDateTime nowUtc) {
         Clock clock = Clock.fixed(nowUtc.toInstant(ZoneOffset.UTC), ZoneId.of("Asia/Seoul"));
-        return new PushDispatchService(outbox, devices, settingRepository, commentRepository, blockRepository,
-                pushSender, properties, clock);
+        return new PushDispatchService(outbox, outboxCommentRepository, devices, settingRepository, commentRepository,
+                blockRepository, pushSender, properties, clock);
     }
 
     private PushDevice device(String token, Long memberId) {
@@ -524,6 +528,108 @@ class PushDispatchServiceTest {
                 .thenReturn(new PushSender.SendResult(List.of(), 1, false));
         service.dispatchDue();
         assertThat(reload(fine).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    /** 댓글 id 여러 개가 묶인 행과 묶음 댓글 기록. */
+    private PushOutbox bundledRow(PushType type, long... commentIds) {
+        PushOutbox row = outboxRepository.save(PushOutbox.builder()
+                .type(type).memberId(MEMBER)
+                .groupKey("g-" + System.nanoTime()).title("발란세").body("내 글에 댓글 " + commentIds.length + "개가 달렸어요")
+                .link("/poll/1?from=push&type=" + type.name().toLowerCase())
+                .sendAfter(NOW.minusMinutes(1)).bundleCount(commentIds.length)
+                .dedupeKey(type.name() + ":C" + commentIds[0] + ":M" + MEMBER).build());
+        for (long commentId : commentIds) {
+            outboxCommentRepository.save(PushOutboxComment.builder()
+                    .outboxId(row.getId()).commentId(commentId).build());
+        }
+        return row;
+    }
+
+    private void sourceComment(long commentId, long writerId, boolean deleted) {
+        Member writer = mock(Member.class);
+        when(writer.getId()).thenReturn(writerId);
+        Comment comment = mock(Comment.class);
+        when(comment.getMember()).thenReturn(writer);
+        when(comment.getDeletedAt()).thenReturn(deleted ? NOW.minusSeconds(30) : null);
+        when(commentRepository.findById(commentId)).thenReturn(Optional.of(comment));
+    }
+
+    @Test
+    void 묶인_댓글_중_일부만_유효하면_보낸다() {
+        device("tok-a", MEMBER);
+        sourceComment(700L, WRITER, false);
+        sourceComment(701L, WRITER, true); // 삭제됨
+        PushOutbox row = bundledRow(PushType.COMMENT, 700L, 701L);
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false));
+
+        service.dispatchDue();
+
+        verify(sender, times(1)).send(anyList(), anyString(), anyString(), anyMap());
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    @Test
+    void 묶인_댓글이_모두_삭제되면_보내지_않는다() {
+        device("tok-a", MEMBER);
+        sourceComment(710L, WRITER, true);
+        sourceComment(711L, WRITER, true);
+        PushOutbox row = bundledRow(PushType.COMMENT, 710L, 711L);
+
+        service.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.SKIPPED);
+    }
+
+    @Test
+    void 묶인_댓글_작성자를_모두_차단했거나_일부가_삭제되면_보내지_않는다() {
+        device("tok-a", MEMBER);
+        // 첫 댓글은 남아 있지만 작성자를 차단했고, 둘째 댓글은 삭제됨 → 유효한 댓글 없음
+        sourceComment(720L, WRITER, false);
+        sourceComment(721L, 9101L, true);
+        when(blockRepository.existsByBlockerIdAndBlockedId(MEMBER, WRITER)).thenReturn(true);
+        PushOutbox row = bundledRow(PushType.REPLY, 720L, 721L);
+
+        service.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.SKIPPED);
+    }
+
+    @Test
+    void 묶인_댓글_중_차단된_작성자_댓글만_빼고_유효한_댓글이_있으면_보낸다() {
+        device("tok-a", MEMBER);
+        sourceComment(730L, WRITER, false);
+        sourceComment(731L, 9102L, false);
+        when(blockRepository.existsByBlockerIdAndBlockedId(MEMBER, WRITER)).thenReturn(true);
+        when(blockRepository.existsByBlockerIdAndBlockedId(MEMBER, 9102L)).thenReturn(false);
+        PushOutbox row = bundledRow(PushType.COMMENT, 730L, 731L);
+        when(sender.send(anyList(), anyString(), anyString(), anyMap()))
+                .thenReturn(new PushSender.SendResult(List.of(), 1, false));
+
+        service.dispatchDue();
+
+        verify(sender, times(1)).send(anyList(), anyString(), anyString(), anyMap());
+        assertThat(reload(row).getStatus()).isEqualTo(PushStatus.SENT);
+    }
+
+    @Test
+    void 묶음_기록이_없는_기존_묶음_행도_원_댓글이_삭제되면_보내지_않는다() {
+        device("tok-a", MEMBER);
+        sourceComment(740L, WRITER, true);
+        // V24 이전에 쌓여 push_outbox_comment 기록이 없는 묶음 행
+        PushOutbox legacy = outboxRepository.save(PushOutbox.builder()
+                .type(PushType.COMMENT).memberId(MEMBER)
+                .groupKey("g-" + System.nanoTime()).title("발란세").body("내 글에 댓글 2개가 달렸어요")
+                .link("/poll/1?from=push&type=comment")
+                .sendAfter(NOW.minusMinutes(1)).bundleCount(2)
+                .dedupeKey("COMMENT:C740:M" + MEMBER).build());
+
+        service.dispatchDue();
+
+        verifyNoInteractions(sender);
+        assertThat(reload(legacy).getStatus()).isEqualTo(PushStatus.SKIPPED);
     }
 
     private static <T> T eq(T value) {

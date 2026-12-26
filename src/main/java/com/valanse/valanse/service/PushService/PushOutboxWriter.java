@@ -5,12 +5,14 @@ import com.valanse.valanse.domain.Comment;
 import com.valanse.valanse.domain.Member;
 import com.valanse.valanse.domain.MemberPushSetting;
 import com.valanse.valanse.domain.PushOutbox;
+import com.valanse.valanse.domain.PushOutboxComment;
 import com.valanse.valanse.domain.Vote;
 import com.valanse.valanse.domain.enums.PushStatus;
 import com.valanse.valanse.domain.enums.PushType;
 import com.valanse.valanse.repository.CommentRepository;
 import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
+import com.valanse.valanse.repository.PushOutboxCommentRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +42,7 @@ public class PushOutboxWriter {
     private static final Duration BUNDLE_GUARD = Duration.ofSeconds(5);
 
     private final PushOutboxRepository outboxRepository;
+    private final PushOutboxCommentRepository outboxCommentRepository;
     private final MemberPushSettingRepository settingRepository;
     private final MemberBlockRepository blockRepository;
     private final VoteRepository voteRepository;
@@ -77,13 +80,20 @@ public class PushOutboxWriter {
         Optional<PushOutbox> pending = outboxRepository.findFirstByGroupKeyAndStatusAndSendAfterAfterOrderBySendAfterDesc(
                 groupKey, PushStatus.PENDING, bundleUntil);
         if (pending.isPresent()) {
-            pending.get().bundle(bundledBody(reply, pending.get().getBundleCount() + 1));
+            PushOutbox row = pending.get();
+            // 같은 댓글이 다시 이벤트로 들어와 이미 묶인 댓글이면 개수와 댓글 기록을 늘리지 않는다
+            if (outboxCommentRepository.existsByOutboxIdAndCommentId(row.getId(), event.commentId())) {
+                return;
+            }
+            row.bundle(bundledBody(reply, row.getBundleCount() + 1));
+            outboxCommentRepository.save(PushOutboxComment.builder()
+                    .outboxId(row.getId()).commentId(event.commentId()).build());
             return;
         }
 
         String snippet = snippet(event.content());
         ZonedDateTime sendAfter = QuietHours.adjust(ZonedDateTime.now(clock).plus(BUNDLE_DELAY));
-        outboxRepository.save(PushOutbox.builder()
+        PushOutbox saved = outboxRepository.save(PushOutbox.builder()
                 .type(type)
                 .memberId(receiverId)
                 .groupKey(groupKey)
@@ -94,6 +104,9 @@ public class PushOutboxWriter {
                 .commentSnippet(snippet)
                 .dedupeKey(dedupeKey)
                 .build());
+        // 발송 직전에 묶인 댓글이 모두 무효가 됐는지 확인할 수 있게 댓글 id 를 함께 기록한다
+        outboxCommentRepository.save(PushOutboxComment.builder()
+                .outboxId(saved.getId()).commentId(event.commentId()).build());
     }
 
     private Member findParentWriter(Long parentId) {

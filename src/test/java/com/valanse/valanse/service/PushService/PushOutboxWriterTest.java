@@ -23,6 +23,7 @@ import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.MemberProfileRepository;
 import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.PointHistoryRepository;
+import com.valanse.valanse.repository.PushOutboxCommentRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
 import com.valanse.valanse.repository.VoteRepository;
 import com.valanse.valanse.service.CommentService.CommentService;
@@ -83,6 +84,7 @@ class PushOutboxWriterTest {
     @Autowired private CommentService commentService;
     @MockitoSpyBean private PushOutboxWriter spyWriter;
     @Autowired private PushOutboxRepository outboxRepository;
+    @Autowired private PushOutboxCommentRepository outboxCommentRepository;
     @Autowired private MemberPushSettingRepository settingRepository;
     @Autowired private MemberBlockRepository blockRepository;
     @Autowired private MemberRepository memberRepository;
@@ -138,6 +140,8 @@ class PushOutboxWriterTest {
         assertThat(row.getCommentSnippet()).isEqualTo("첫 댓글입니다");
         // 12:00 KST + 2분 = 03:02 UTC
         assertThat(row.getSendAfter()).isEqualTo(LocalDateTime.of(2026, 12, 13, 3, 2));
+        // 발송 직전 삭제·차단 재확인을 위해 댓글 id 를 함께 기록한다
+        assertThat(outboxCommentRepository.findCommentIdsByOutboxId(row.getId())).containsExactly(100L);
     }
 
     @Test
@@ -258,9 +262,24 @@ class PushOutboxWriterTest {
         assertThat(row.getBody()).isEqualTo("내 글에 댓글 2개가 달렸어요");
         assertThat(row.getSendAfter()).isEqualTo(first.getSendAfter());
         assertThat(row.getDedupeKey()).isEqualTo("COMMENT:C100:M" + owner.getId());
+        assertThat(outboxCommentRepository.findCommentIdsByOutboxId(row.getId())).containsExactly(100L, 101L);
 
         writer.enqueueComment(comment(102L, writerMember.getId(), null, "셋째 댓글"));
         assertThat(outboxRepository.findAll().get(0).getBody()).isEqualTo("내 글에 댓글 3개가 달렸어요");
+        assertThat(outboxCommentRepository.findCommentIdsByOutboxId(row.getId())).containsExactly(100L, 101L, 102L);
+    }
+
+    @Test
+    void 이미_묶인_댓글의_이벤트가_다시_와도_개수와_기록을_늘리지_않는다() {
+        writer.enqueueComment(comment(100L, writerMember.getId(), null, "첫 댓글"));
+        writer.enqueueComment(comment(101L, writerMember.getId(), null, "둘째 댓글"));
+        writer.enqueueComment(comment(101L, writerMember.getId(), null, "둘째 댓글"));
+
+        List<PushOutbox> rows = outboxRepository.findAll();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).getBundleCount()).isEqualTo(2);
+        assertThat(rows.get(0).getBody()).isEqualTo("내 글에 댓글 2개가 달렸어요");
+        assertThat(outboxCommentRepository.findCommentIdsByOutboxId(rows.get(0).getId())).containsExactly(100L, 101L);
     }
 
     @Test
@@ -395,12 +414,14 @@ class PushOutboxWriterTest {
     private Long saveComment(Member member, Long parentId) {
         Long id = commentService.createComment(vote.getId(), member.getId(),
                 CommentPostRequest.builder().content("부모 댓글").parentId(parentId).build());
+        outboxCommentRepository.deleteAllInBatch();
         outboxRepository.deleteAllInBatch(); // 준비용 댓글이 만든 알림은 지운다
         return id;
     }
 
     private void cleanUp() {
         inTransaction(() -> {
+            outboxCommentRepository.deleteAllInBatch();
             outboxRepository.deleteAllInBatch();
             settingRepository.deleteAllInBatch();
             blockRepository.deleteAllInBatch();

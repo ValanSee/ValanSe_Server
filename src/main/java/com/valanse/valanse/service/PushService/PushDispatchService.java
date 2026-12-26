@@ -12,6 +12,7 @@ import com.valanse.valanse.repository.CommentRepository;
 import com.valanse.valanse.repository.MemberBlockRepository;
 import com.valanse.valanse.repository.MemberPushSettingRepository;
 import com.valanse.valanse.repository.PushDeviceRepository;
+import com.valanse.valanse.repository.PushOutboxCommentRepository;
 import com.valanse.valanse.repository.PushOutboxRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +47,7 @@ public class PushDispatchService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final PushOutboxRepository outboxRepository;
+    private final PushOutboxCommentRepository outboxCommentRepository;
     private final PushDeviceRepository deviceRepository;
     private final MemberPushSettingRepository settingRepository;
     private final CommentRepository commentRepository;
@@ -202,17 +205,27 @@ public class PushDispatchService {
 
     /**
      * 댓글·답글 알림이 기다리는 사이 원 댓글이 삭제됐거나 받는 사람이 작성자를 차단했으면 true.
-     * 묶인 행(bundleCount > 1)은 본문에 댓글 내용이 없고 다른 사람 댓글도 섞여 있어 확인하지 않습니다.
+     * 묶인 행은 묶음에 포함된 댓글(push_outbox_comment)을 모두 확인해, 유효한 댓글이 하나도 남지 않았을 때만 true 입니다.
+     * 댓글 기록이 없는 기존 행(이 표가 생기기 전에 쌓인 행)은 dedupe_key 의 원 댓글 id 로 확인합니다.
      */
     private boolean sourceCommentWithdrawn(PushOutbox row) {
-        if (row.getType() == PushType.DAILY || row.getBundleCount() > 1) {
+        if (row.getType() == PushType.DAILY) {
             return false;
         }
-        Optional<Long> commentId = row.sourceCommentId();
-        if (commentId.isEmpty()) {
-            return false;
-        }
-        Optional<Comment> comment = commentRepository.findById(commentId.get());
+        List<Long> commentIds = sourceCommentIds(row);
+        return !commentIds.isEmpty() && commentIds.stream().allMatch(commentId -> commentWithdrawn(row, commentId));
+    }
+
+    private List<Long> sourceCommentIds(PushOutbox row) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(outboxCommentRepository.findCommentIdsByOutboxId(row.getId()));
+        // 새 행은 원 댓글도 기록되어 있어 중복이 빠지고, 기록 전에 만들어진 묶음 행은 원 댓글이라도 함께 확인한다
+        row.sourceCommentId().ifPresent(ids::add);
+        return List.copyOf(ids);
+    }
+
+    /** 댓글이 없어졌거나(퍼지) 삭제됐거나, 받는 사람이 그 작성자를 차단했으면 true. */
+    private boolean commentWithdrawn(PushOutbox row, Long commentId) {
+        Optional<Comment> comment = commentRepository.findById(commentId);
         if (comment.isEmpty() || comment.get().getDeletedAt() != null) {
             return true;
         }

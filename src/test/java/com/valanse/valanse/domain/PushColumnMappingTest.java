@@ -47,6 +47,12 @@ class PushColumnMappingTest {
                 "dedupe_key", "created_at");
     }
 
+    @Test
+    void push_outbox_comment_컬럼명이_V24와_일치한다() {
+        assertThat(columns(PushOutboxComment.class)).containsExactlyInAnyOrder(
+                "id", "outbox_id", "comment_id", "created_at");
+    }
+
     private Set<String> columns(Class<?> entity) {
         MappingMetamodel mm = emf.unwrap(SessionFactoryImplementor.class).getMappingMetamodel();
         AbstractEntityPersister p = (AbstractEntityPersister) mm.getEntityDescriptor(entity);
