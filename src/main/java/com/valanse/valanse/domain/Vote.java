@@ -7,7 +7,7 @@ import com.valanse.valanse.domain.enums.VoteCategory;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
-import org.hibernate.annotations.Where;
+import org.hibernate.annotations.SQLRestriction;
 import org.springframework.security.core.parameters.P;
 
 import java.util.ArrayList;
@@ -28,7 +28,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Where(clause = "deleted_at IS NULL")
+@SQLRestriction("deleted_at IS NULL")
 /**
  * Vote 정보를 저장하고 연관관계를 표현하는 JPA 도메인 엔티티 코드입니다.
  */

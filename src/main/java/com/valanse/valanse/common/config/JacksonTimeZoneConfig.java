@@ -1,8 +1,9 @@
 package com.valanse.valanse.common.config;
 
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import tools.jackson.databind.module.SimpleModule;
 
 import java.time.LocalDateTime;
 
@@ -14,7 +15,8 @@ import java.time.LocalDateTime;
 public class JacksonTimeZoneConfig {
 
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer koreaTimeZoneCustomizer() {
-        return builder -> builder.serializerByType(LocalDateTime.class, new KoreaTimeZoneSerializer());
+    public JsonMapperBuilderCustomizer koreaTimeZoneCustomizer() {
+        return builder -> builder.addModule(
+                new SimpleModule().addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer()));
     }
 }

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
@@ -66,7 +66,7 @@ class ContentSeedLockSeparationIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
 
     // 디스패처가 틱을 돌렸는지만 보면 되므로 생성 단계는 목으로 대체한다 — 실제 Claude 호출을 막는 역할도 한다.
-    @MockBean private ContentSeedSingleItemGenerator singleItemGenerator;
+    @MockitoBean private ContentSeedSingleItemGenerator singleItemGenerator;
 
     @BeforeEach
     void prepareLockTableAndRows() {

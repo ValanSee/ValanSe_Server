@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -76,7 +76,7 @@ class DailyVoteSelectorIntegrationTest {
     // 실제 Claude API를 부르지 않도록 대체한다. DailyVoteSelector는 fail-closed라(#386)
     // 스텁하지 않은 호출은 null -> 예외 -> "유사함(건너뛰기)"으로 처리된다 - 최근 선정 글이
     // 있는 테스트는 통과시키고 싶은 후보에 대해 명시적으로 "중복 아님" 판정을 스텁해야 한다.
-    @MockBean private ClaudeContentGenerator contentGenerator;
+    @MockitoBean private ClaudeContentGenerator contentGenerator;
 
     @Test
     @DisplayName("선택지가 3개면 후보가 아니다")

@@ -1,10 +1,10 @@
 package com.valanse.valanse.common.config;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.ser.std.StdSerializer;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ser.std.StdSerializer;
 
-import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -24,7 +24,7 @@ public class KoreaTimeZoneSerializer extends StdSerializer<LocalDateTime> {
     }
 
     @Override
-    public void serialize(LocalDateTime value, JsonGenerator gen, SerializerProvider provider) throws IOException {
+    public void serialize(LocalDateTime value, JsonGenerator gen, SerializationContext provider) throws JacksonException {
         String formatted = value.atOffset(ZoneOffset.UTC)
                 .atZoneSameInstant(KOREA_ZONE)
                 .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);

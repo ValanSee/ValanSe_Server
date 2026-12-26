@@ -1,9 +1,9 @@
 package com.valanse.valanse.dto.Vote;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import com.valanse.valanse.common.config.KoreaTimeZoneSerializer;
 import org.junit.jupiter.api.Test;
 
@@ -23,13 +23,10 @@ class TrendingVotesResponseOffsetJsonFieldTest {
     private final ObjectMapper objectMapper = buildObjectMapper();
 
     private ObjectMapper buildObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        mapper.registerModule(new JavaTimeModule());
-        SimpleModule module = new SimpleModule();
-        module.addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer());
-        mapper.registerModule(module);
-        return mapper;
+        return JsonMapper.builder()
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .addModule(new SimpleModule().addSerializer(LocalDateTime.class, new KoreaTimeZoneSerializer()))
+                .build();
     }
 
     @Test

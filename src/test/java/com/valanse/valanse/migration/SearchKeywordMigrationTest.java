@@ -2,7 +2,7 @@ package com.valanse.valanse.migration;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SearchKeywordMigrationTest {
 
     @Container
-    private final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0");
 
     @Test
     void 검색_키워드_테이블이_생성된다() throws Exception {

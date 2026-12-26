@@ -2,7 +2,7 @@ package com.valanse.valanse.migration;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -29,7 +29,7 @@ class SeedContentBotAccountsMigrationTest {
     private static final Path MIGRATION_DIR = Path.of("src/main/resources/db/migration");
 
     @Container
-    private final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0");
 
     @Test
     void seedsCorrectBotPersonas() throws Exception {

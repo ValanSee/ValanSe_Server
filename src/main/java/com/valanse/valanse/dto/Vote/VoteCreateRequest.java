@@ -2,7 +2,7 @@ package com.valanse.valanse.dto.Vote;// src/main/java/com/valanse/valanse/dto/vo
 
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.valanse.valanse.domain.enums.VoteCategory;
 import lombok.AllArgsConstructor;
 import lombok.Builder;

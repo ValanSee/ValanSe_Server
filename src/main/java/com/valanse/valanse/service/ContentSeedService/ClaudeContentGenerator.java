@@ -131,8 +131,11 @@ public class ClaudeContentGenerator {
                 .append("아래 [최근 활성 게시글]의 카테고리 분포와 겹치지 않게 고르게 배분하세요.\n")
                 .append(topicInstruction);
         if (hasKeywords) {
-            prompt.append("- ").append(count).append("개 중 정확히 1개는 아래 [검색 수요 키워드]의 키워드 하나의 표현을 제목에 최대한 살려 작성하고, ")
+            prompt.append("- ").append(count).append("개 중 정확히 1개는 아래 [검색 수요 키워드]의 키워드 하나가 다루는 주제로 작성하고, ")
                     .append("그 게시글의 `sourceKeyword`에 사용한 키워드를 목록 그대로 적으세요. ")
+                    .append("키워드를 제목 앞에 붙이거나(예: \"커플밸런스게임, ...\") 쉼표로 이어 붙이지 말고, ")
+                    .append("그 키워드로 검색한 사람이 바로 고르고 싶어질 자연스러운 질문형 제목으로 쓰세요. ")
+                    .append("구글 키워드는 실제로 우리 사이트에 들어온 구체적인 검색어이므로, 쓸 만한 것이 있으면 네이버 키워드보다 먼저 고르세요. ")
                     .append("나머지는 `sourceKeyword`를 비워 두세요. 쓸 만한 키워드가 없으면 모두 비워도 됩니다. ")
                     .append("금지 주제와 관련된 키워드나 밸런스게임으로 만들 수 없는 키워드는 무시하세요.\n");
         }

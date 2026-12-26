@@ -167,8 +167,22 @@ class ClaudeContentGeneratorTest {
         assertThat(prompt)
                 .contains("- 커플밸런스게임 (월 검색 12,300)")
                 .contains("- 라면 면 먼저 (구글 노출 74)")
-                .contains("3개 중 정확히 1개는 아래 [검색 수요 키워드]의 키워드 하나의 표현을 제목에 최대한 살려 작성하고")
+                .contains("3개 중 정확히 1개는 아래 [검색 수요 키워드]의 키워드 하나가 다루는 주제로 작성하고")
                 .doesNotContain("위 키워드");
+    }
+
+    @Test
+    void keyword_rule_forbids_prefixing_keyword_and_prefers_google() {
+        List<KeywordCandidate> keywords = List.of(
+                new KeywordCandidate(List.of(1L), SearchKeywordSource.NAVER_SEARCH_AD, "커플밸런스게임", 12300, null));
+
+        String prompt = generator.buildPostPrompt(persona, 3, List.of(), keywords);
+
+        assertThat(prompt)
+                .doesNotContain("최대한 살려")
+                .contains("키워드를 제목 앞에 붙이거나")
+                .contains("자연스러운 질문형 제목")
+                .contains("네이버 키워드보다 먼저 고르세요");
     }
 
     @Test

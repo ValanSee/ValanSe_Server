@@ -4,7 +4,7 @@ import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.util.AnonymousCreateLock;
 import com.valanse.valanse.common.util.AnonymousIpHasher;
 import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.valanse.valanse.common.api.ApiException;
 import com.valanse.valanse.dto.Vote.PagedVoteResponse;
 import com.valanse.valanse.service.MemberService.MemberService;

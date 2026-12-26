@@ -617,7 +617,7 @@ class ConcurrencyIntegrityTest {
             commentRepository.deleteAllInBatch();
             commentGroupRepository.deleteAllInBatch();
             voteOptionRepository.deleteAllInBatch();
-            // Vote의 @Where(deleted_at IS NULL)이 deleteAllInBatch()의 벌크 삭제에도
+            // Vote의 @SQLRestriction(deleted_at IS NULL)이 deleteAllInBatch()의 벌크 삭제에도
             // 적용돼 소프트 삭제된 행을 남긴다(#352 핀 해제 테스트에서 발견). 네이티브
             // 쿼리로 우회해 소프트 삭제 여부와 무관하게 모두 지운다.
             entityManager.createNativeQuery("DELETE FROM vote").executeUpdate();

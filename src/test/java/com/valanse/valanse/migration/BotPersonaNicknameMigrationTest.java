@@ -2,7 +2,7 @@ package com.valanse.valanse.migration;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -31,7 +31,7 @@ class BotPersonaNicknameMigrationTest {
     private static final String V12_FILE = "V12__update_bot_account_nicknames.sql";
 
     @Container
-    private final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0");
 
     @Test
     void 다섯_봇의_닉네임이_자연스러운_새_닉네임으로_교체된다() throws Exception {

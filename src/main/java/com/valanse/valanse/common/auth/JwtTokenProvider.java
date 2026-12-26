@@ -52,6 +52,7 @@ public class JwtTokenProvider {
     public String createAccessToken(Long userId, String role, int expirationMinutes) {
         Claims claims = Jwts.claims().setSubject(String.valueOf(userId)); // subject에 userId 저장
         claims.put("role", role); // role 클레임 추가 (권한 확인용)
+        claims.put("tokenType", "access");
         Date now = new Date();
         return Jwts.builder()
                 .setClaims(claims) // 사용자 정보 넣기
@@ -77,6 +78,7 @@ public class JwtTokenProvider {
         Date now = new Date();
         return Jwts.builder()
                 .setSubject(String.valueOf(userId)) // 유저 식별
+                .claim("tokenType", "refresh")
                 .setIssuedAt(now)
                 .setExpiration(new Date(now.getTime() + expirationMinutes * 60 * 1000L))
                 .signWith(secretKey)

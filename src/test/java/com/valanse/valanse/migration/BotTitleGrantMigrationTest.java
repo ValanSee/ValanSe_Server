@@ -2,7 +2,7 @@ package com.valanse.valanse.migration;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -33,7 +33,7 @@ class BotTitleGrantMigrationTest {
             "content-seed-bot-004", "content-seed-bot-005");
 
     @Container
-    private final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0");
 
     @Test
     void 기존_활성_칭호를_봇마다_하나씩_장착한다() throws Exception {

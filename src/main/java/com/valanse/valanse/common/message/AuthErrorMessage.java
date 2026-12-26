@@ -6,6 +6,7 @@ package com.valanse.valanse.common.message;
 public enum AuthErrorMessage {
     DELETE_PERMISSION_DENIED("삭제 권한 없음"),
     ADMIN_ONLY("관리자만 접근 가능합니다."),
+    ADMIN_LOGIN_RATE_LIMITED("로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요."),
     KAKAO_ACCESS_TOKEN_ISSUE_FAILED("AccessToken 발급 실패"),
     KAKAO_REDIRECT_URI_NOT_ALLOWED("허용되지 않은 카카오 redirect URI입니다."),
     KAKAO_PROFILE_FETCH_FAILED("카카오 사용자 정보 조회 실패"),

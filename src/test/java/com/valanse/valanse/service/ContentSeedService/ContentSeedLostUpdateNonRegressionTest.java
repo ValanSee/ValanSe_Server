@@ -26,7 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,8 +79,8 @@ class ContentSeedLostUpdateNonRegressionTest {
     @Autowired private EntityManager entityManager;
 
     // 호출 순서를 읽기 위한 spy. 기본 동작은 실제 메서드 그대로이므로 저장 경로는 운영과 동일하게 돈다.
-    @SpyBean private VoteRepository voteRepository;
-    @SpyBean private VoteOptionRepository voteOptionRepository;
+    @MockitoSpyBean private VoteRepository voteRepository;
+    @MockitoSpyBean private VoteOptionRepository voteOptionRepository;
 
     @BeforeEach
     @AfterEach
