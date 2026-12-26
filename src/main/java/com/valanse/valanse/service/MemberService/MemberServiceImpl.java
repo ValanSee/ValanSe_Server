@@ -8,6 +8,8 @@ import com.valanse.valanse.domain.enums.SocialType;
 import com.valanse.valanse.repository.MemberRepository;
 import com.valanse.valanse.repository.MemberProfileRepository;
 import com.valanse.valanse.service.PointService.PointService;
+import com.valanse.valanse.service.PushService.PushDeviceService;
+import com.valanse.valanse.service.PushService.PushSettingService;
 import com.valanse.valanse.service.RefreshTokenService.RefreshTokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -26,6 +28,8 @@ public class MemberServiceImpl implements MemberService {
     private final MemberProfileRepository memberProfileRepository;
     private final PointService pointService;
     private final RefreshTokenService refreshTokenService;
+    private final PushDeviceService pushDeviceService;
+    private final PushSettingService pushSettingService;
 
     /**
      * 소셜 타입과 소셜 ID로 탈퇴하지 않은 회원을 조회하는 메서드입니다.
@@ -87,6 +91,10 @@ public class MemberServiceImpl implements MemberService {
         member.softDelete(); // Soft delete 처리
         member.revokeCredentials();
         refreshTokenService.deleteRefreshToken(String.valueOf(userId));
+
+        // 푸시: 기기 연결을 끊고 알림 설정을 삭제 (탈퇴 회원에게 알림이 가지 않도록)
+        pushDeviceService.unlinkAllForMember(userId);
+        pushSettingService.deleteForMember(userId);
 
         // MemberProfile도 함께 soft delete (닉네임 중복 방지)
         memberProfileRepository.findByMemberId(userId)

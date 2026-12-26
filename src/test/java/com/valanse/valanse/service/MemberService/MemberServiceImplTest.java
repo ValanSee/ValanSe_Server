@@ -40,6 +40,12 @@ class MemberServiceImplTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
+    @Mock
+    private com.valanse.valanse.service.PushService.PushDeviceService pushDeviceService;
+
+    @Mock
+    private com.valanse.valanse.service.PushService.PushSettingService pushSettingService;
+
     @BeforeEach
     void setupSecurityContext() {
         Authentication authentication = mock(Authentication.class);
