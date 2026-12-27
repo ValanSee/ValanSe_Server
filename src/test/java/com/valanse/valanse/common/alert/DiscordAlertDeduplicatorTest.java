@@ -98,6 +98,45 @@ class DiscordAlertDeduplicatorTest {
         assertThat(keyCaptor.getAllValues().get(0)).isEqualTo(keyCaptor.getAllValues().get(1));
     }
 
+    @Test
+    @DisplayName("범용 키: 최초 호출은 TTL과 함께 등록하고 전송을 허용한다")
+    void shouldSend_GenericKey_FirstOccurrence_ReturnsTrue() {
+        when(valueOperations.setIfAbsent(anyString(), eq("1"), eq(Duration.ofHours(25))))
+                .thenReturn(true);
+
+        assertThat(deduplicator.shouldSend("daily-vote:no-candidate:2026-12-27", Duration.ofHours(25))).isTrue();
+
+        verify(valueOperations).setIfAbsent(anyString(), eq("1"), eq(Duration.ofHours(25)));
+    }
+
+    @Test
+    @DisplayName("범용 키: 같은 키가 이미 있으면 중복 알림을 차단한다")
+    void shouldSend_GenericKey_Duplicate_ReturnsFalse() {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), eq(Duration.ofHours(25))))
+                .thenReturn(false);
+
+        assertThat(deduplicator.shouldSend("daily-vote:no-candidate:2026-12-27", Duration.ofHours(25))).isFalse();
+    }
+
+    @Test
+    @DisplayName("범용 키: Redis 장애 시 알림을 허용한다")
+    void shouldSend_GenericKey_WhenRedisFails_FailsOpen() {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), eq(Duration.ofHours(25))))
+                .thenThrow(new RedisConnectionFailureException("redis unavailable"));
+
+        assertThat(deduplicator.shouldSend("daily-vote:no-candidate:2026-12-27", Duration.ofHours(25))).isTrue();
+    }
+
+    @Test
+    @DisplayName("범용 키: 중복 억제가 비활성화되면 Redis 조회 없이 알림을 허용한다")
+    void shouldSend_GenericKey_WhenDisabled_DoesNotUseRedis() {
+        properties.setDeduplicationEnabled(false);
+
+        assertThat(deduplicator.shouldSend("daily-vote:no-candidate:2026-12-27", Duration.ofHours(25))).isTrue();
+
+        verifyNoInteractions(valueOperations);
+    }
+
     private ServerErrorEvent event(String uri, String traceId) {
         RuntimeException cause = new RuntimeException("boom");
         cause.setStackTrace(new StackTraceElement[]{

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -59,6 +60,31 @@ public class DiscordAlertDeduplicator {
             log.warn(
                     "Failed to check Discord alert duplication; allowing alert. traceId={}, failureType={}",
                     event.traceId(),
+                    exception.getClass().getSimpleName()
+            );
+            return true;
+        }
+    }
+
+    // 임의의 키 단위로 1회성 알림을 보장할 때 쓰는 범용 중복 억제입니다. 같은 키로는
+    // window 동안 최초 호출만 true(전송 허용)를 반환합니다 - ServerErrorEvent 전용인
+    // shouldSend(ServerErrorEvent)와 달리 fingerprint 계산이 필요 없는 호출부에서 씁니다.
+    public boolean shouldSend(String dedupeKey, Duration window) {
+        if (!properties.isDeduplicationEnabled()) {
+            return true;
+        }
+
+        try {
+            Boolean firstOccurrence = redisTemplate.opsForValue().setIfAbsent(
+                    KEY_PREFIX + dedupeKey,
+                    "1",
+                    window
+            );
+            return !Boolean.FALSE.equals(firstOccurrence);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "Failed to check Discord alert duplication; allowing alert. dedupeKey={}, failureType={}",
+                    dedupeKey,
                     exception.getClass().getSimpleName()
             );
             return true;
