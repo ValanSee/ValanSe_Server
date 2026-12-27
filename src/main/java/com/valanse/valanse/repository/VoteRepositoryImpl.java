@@ -50,6 +50,11 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
         if (notBlockedAuthor != null) {
             whereConditions.add(notBlockedAuthor);
         }
+        Predicate notBlockedAnonymousAuthor = BlockedAuthorPredicates.anonymousAuthorNotBlockedBy(blockerId, vote.anonymousId);
+        if (notBlockedAnonymousAuthor != null) {
+            whereConditions.add(notBlockedAnonymousAuthor);
+        }
+        whereConditions.add(vote.hiddenAt.isNull());
         if (!"ALL".equalsIgnoreCase(category)) {
             whereConditions.add(vote.category.eq(VoteCategory.valueOf(category.toUpperCase())));
         }
@@ -171,6 +176,7 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                 ) reactions
                 JOIN vote v ON v.id = reactions.vote_id
                 WHERE v.deleted_at IS NULL
+                  AND v.hidden_at IS NULL
                   /*BLOCKED_AUTHOR_FILTER*/
                 GROUP BY reactions.vote_id
                 ORDER BY reactivity_score DESC,
@@ -227,6 +233,7 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                     GROUP BY activity.vote_id
                 ) reactions ON reactions.vote_id = v.id
                 WHERE v.deleted_at IS NULL
+                  AND v.hidden_at IS NULL
                   /*BLOCKED_AUTHOR_FILTER*/
                 ORDER BY reactivity_score DESC,
                          latest_reaction_at DESC,
@@ -283,6 +290,7 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                 ) reactions
                 JOIN vote v ON v.id = reactions.vote_id
                 WHERE v.deleted_at IS NULL
+                  AND v.hidden_at IS NULL
                 GROUP BY reactions.vote_id
                 """);
 
@@ -336,6 +344,7 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                 ) reactions ON reactions.vote_id = v.id
                 WHERE v.id = ?1
                   AND v.deleted_at IS NULL
+                  AND v.hidden_at IS NULL
                 """);
 
         query.setParameter(1, voteId);
@@ -365,6 +374,12 @@ public class VoteRepositoryImpl implements VoteRepositoryCustom {
                       FROM member_block mb
                       WHERE mb.blocker_id = :blockerId
                         AND mb.blocked_id = v.member_id
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM member_anonymous_block ab
+                      WHERE ab.blocker_id = :blockerId
+                        AND ab.blocked_anonymous_id = v.anonymous_id
                   )""";
 
     /**

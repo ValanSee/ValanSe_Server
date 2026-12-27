@@ -36,6 +36,7 @@ public class VoteListResponse {
         private Long authorId; // 작성자 회원 id (차단하기용, member_id와 같은 값). 퍼지된 작성자면 null
         private String nickname;
         private Boolean isBot;
+        private Boolean anonymous; // 비회원(claim 전) 글 여부
         private String member_title;
         private LocalDateTime created_at;
         private Integer total_vote_count;

@@ -81,6 +81,22 @@ class DailyVoteLifecycleServiceTest {
     }
 
     @Test
+    @DisplayName("숨김 처리된 오늘 게임은 알림 사유에 숨김 처리라고 적는다")
+    void 숨김_처리된_게임_알림_사유() {
+        Vote today = saveVote("오늘 게임");
+        saveVote("교체될 게임");
+        saveDaily(TODAY, today, DailyVoteSource.RESERVED);
+
+        today.softDelete();
+        voteRepository.save(today);
+        lifecycleService.onVoteHidden(today.getId());
+
+        assertThat(events.stream(DailyVoteEvent.class))
+                .extracting(DailyVoteEvent::detail).singleElement()
+                .asString().startsWith("숨김 처리된 게임 \"오늘 게임\"");
+    }
+
+    @Test
     @DisplayName("후보가 없으면 오늘 행을 그대로 두고 알림만 보낸다")
     void 후보가_없으면_오늘_행을_그대로_둔다() {
         Vote today = saveVote("오늘 게임");

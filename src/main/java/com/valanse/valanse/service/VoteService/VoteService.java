@@ -31,13 +31,17 @@ public interface VoteService {
     // anonId: X-Anon-Id 헤더 원문(없거나 형식이 잘못되면 무시). 비로그인일 때만 익명 투표 여부에 쓴다.
     VoteDetailResponse getVoteDetailById(Long voteId, String anonId);
     PagedVoteResponse getMyCreatedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);
+    // AI 시드 전용(ContentSeedPersistenceService). 금칙어 필터를 적용하지 않는다.
     Long createVote(Long userId, VoteCreateRequest request);
     Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
+    Long createAnonymousVote(String anonId, String ipHash, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles);
     PagedVoteResponse getMyVotedVotes(Long memberId, String sort, VoteCategory category, Pageable pageable);
     // /votes get 메서드 cursor기반으로 변경
     VoteListResponse getVotesByCategoryAndSort(
             Member loginUser, String category, String sort, String cursor, int size, Boolean isBot);
     void deleteVote(Long userId, Long voteId);
+
+    void deleteAnonymousVote(Long voteId, String anonId);
     // 관리자의 고정 기능
     void updatePinStatus(Member member, Long voteId, PinType pinType);
 }

@@ -21,6 +21,8 @@ public class VoteDetailResponse {
     private Integer totalVoteCount;
     private String creatorNickname; // 생성자의 닉네임을 원한다고 가정
     private Boolean isBot;
+    private Boolean anonymous; // 비회원(claim 전) 글 여부
+    private Boolean isMine; // 현재 요청자가 작성자인지 (JSON 키 isMine 유지를 위해 래퍼 Boolean)
     private String creatorTitle;
     private LocalDateTime createdAt;
     private List<VoteOptionDto> options; // 투표 옵션을 위한 DTO

@@ -2,9 +2,11 @@ package com.valanse.valanse.service.VoteService;
 
 import com.valanse.valanse.common.api.PaginationValidator;
 import com.valanse.valanse.common.api.ApiException;
+import com.valanse.valanse.common.config.AnonymousCreateProperties;
 import com.valanse.valanse.common.auth.SecurityUtils;
 import com.valanse.valanse.common.message.MemberErrorMessage;
 import com.valanse.valanse.common.message.VoteErrorMessage;
+import com.valanse.valanse.common.moderation.ForbiddenWordFilter;
 import com.valanse.valanse.domain.*;
 import com.valanse.valanse.domain.enums.PinType;
 import com.valanse.valanse.domain.enums.PointType;
@@ -39,6 +41,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime; // 기존 코드에 있었으므로 유지
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -67,12 +70,15 @@ public class VoteServiceImpl implements VoteService {
     private final CommentGroupRepository commentGroupRepository;
     private final MemberProfileTitleRepository memberProfileTitleRepository;
     private final MemberBlockRepository memberBlockRepository;
+    private final MemberAnonymousBlockRepository memberAnonymousBlockRepository;
     private final PointService pointService;
     private final StorageService storageService;
     private final Clock clock;
     private final DailyVoteParticipationService dailyVoteParticipationService;
     private final DailyVoteLifecycleService dailyVoteLifecycleService;
     private final DailyVoteStreakService dailyVoteStreakService;
+    private final ForbiddenWordFilter forbiddenWordFilter;
+    private final AnonymousCreateProperties anonymousCreateProperties;
 
     private static final int TRENDING_LIMIT = 5;
     private static final int MIN_TRENDING_DAYS = 1;
@@ -93,15 +99,15 @@ public class VoteServiceImpl implements VoteService {
 
        if (isAllCategory) {
            votes = sort.equals("latest") ?
-                   voteRepository.findSliceByMemberOrderByCreatedAtDesc(member, pageable) :
-                   voteRepository.findSliceByMemberOrderByCreatedAtAsc(member, pageable);
+                   voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtDesc(member, pageable) :
+                   voteRepository.findSliceByMemberAndHiddenAtIsNullOrderByCreatedAtAsc(member, pageable);
        } else {
            if (category == null)
                throw new ApiException(VoteErrorMessage.CATEGORY_REQUIRED.message(), HttpStatus.BAD_REQUEST);
 
            votes = sort.equals("latest") ?
-                   voteRepository.findSliceByMemberAndCategoryOrderByCreatedAtDesc(member, category, pageable) :
-                   voteRepository.findSliceByMemberAndCategoryOrderByCreatedAtAsc(member, category, pageable);
+                   voteRepository.findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtDesc(member, category, pageable) :
+                   voteRepository.findSliceByMemberAndCategoryAndHiddenAtIsNullOrderByCreatedAtAsc(member, category, pageable);
        }
 
        return toPagedVoteResponse(votes, pageable, false);
@@ -209,6 +215,7 @@ public class VoteServiceImpl implements VoteService {
 
         // 고정 투표라도 로그인 회원이 차단한 작성자의 투표면 노출하지 않는다.
         Optional<Vote> pinnedVote = voteRepository.findByPinType(PinType.TRENDING)
+                .filter(vote -> vote.getHiddenAt() == null)
                 .filter(vote -> !isAuthorBlocked(blockerId, vote));
         List<SelectedTrendingVote> selectedVotes = selectTrendingVotes(
                 rankedScores,
@@ -231,11 +238,29 @@ public class VoteServiceImpl implements VoteService {
                 .build();
     }
 
+    /**
+     * 작성자 표시 닉네임을 한 곳에서 결정합니다. 비회원 글은 "익명", 보이는 작성자가 없으면(탈퇴·퍼지) "탈퇴한 사용자",
+     * 그 외에는 호출처가 계산한 회원 닉네임(memberNickname)을 그대로 씁니다.
+     */
+    private String authorNickname(Vote vote, Member visibleAuthor, String memberNickname) {
+        if (vote.isAnonymousAuthored()) {
+            return Vote.ANONYMOUS_NICKNAME;
+        }
+        return visibleAuthor == null ? Member.WITHDRAWN_NICKNAME : memberNickname;
+    }
+
     private boolean isAuthorBlocked(Long blockerId, Vote vote) {
-        if (blockerId == null || vote.getMember() == null || vote.getMember().getId() == null) {
+        if (blockerId == null) {
             return false;
         }
-        return memberBlockRepository.existsByBlockerIdAndBlockedId(blockerId, vote.getMember().getId());
+        if (vote.getMember() == null || vote.getMember().getId() == null) {
+            // 비회원 글(claim 전·후 모두 anonymous_id 가 남아 있다)은 비회원 차단으로 확인한다.
+            return vote.getAnonymousId() != null
+                    && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(blockerId, vote.getAnonymousId());
+        }
+        return memberBlockRepository.existsByBlockerIdAndBlockedId(blockerId, vote.getMember().getId())
+                || (vote.getAnonymousId() != null
+                && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(blockerId, vote.getAnonymousId()));
     }
 
     private LocalDateTime toUtc(LocalDateTime koreaWallClock) {
@@ -346,17 +371,18 @@ public class VoteServiceImpl implements VoteService {
         TrendingVoteScore score = selectedVote.score();
         // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 익명화해서 보여준다.
         Member creator = Member.visibleAuthorOrNull(vote.getMember());
-        String createdBy = Member.WITHDRAWN_NICKNAME;
+        String memberNickname = Member.WITHDRAWN_NICKNAME;
         String creatorTitle = null;
         Boolean creatorIsBot = creator != null && creator.isBot();
         if (creator != null) {
             if (nicknamesByMemberId.get(creator.getId()) != null) {
-                createdBy = nicknamesByMemberId.get(creator.getId());
+                memberNickname = nicknamesByMemberId.get(creator.getId());
             } else if (creator.getName() != null) {
-                createdBy = creator.getName();
+                memberNickname = creator.getName();
             }
             creatorTitle = titleNamesByMemberId.get(creator.getId());
         }
+        String createdBy = authorNickname(vote, creator, memberNickname);
 
         List<HotIssueVoteOptionDto> options = vote.getVoteOptions().stream()
                 .map(option -> HotIssueVoteOptionDto.builder()
@@ -381,6 +407,7 @@ public class VoteServiceImpl implements VoteService {
                 .totalParticipants(vote.getTotalVoteCount())
                 .createdBy(createdBy)
                 .isBot(creatorIsBot)
+                .anonymous(vote.isAnonymousAuthored())
                 .creatorTitle(creatorTitle)
                 .createdAt(vote.getCreatedAt())
                 .options(options)
@@ -584,15 +611,25 @@ public class VoteServiceImpl implements VoteService {
     public VoteDetailResponse getVoteDetailById(Long voteId, String anonId) {
         Vote vote = voteRepository.findById(voteId)
                 .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+        if (vote.getHiddenAt() != null) {
+            throw new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND);
+        }
+        // 로그인 회원이 이 글의 비회원 작성자를 차단했으면 상세도 404 (회원 차단은 상세를 막지 않는다).
+        Long viewerId = SecurityUtils.currentMemberIdOrNull();
+        if (viewerId != null && vote.getAnonymousId() != null
+                && memberAnonymousBlockRepository.existsByBlockerIdAndBlockedAnonymousId(viewerId, vote.getAnonymousId())) {
+            throw new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND);
+        }
 
         // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 "탈퇴한 사용자"로 익명화한다.
         Member creator = Member.visibleAuthorOrNull(vote.getMember());
-        String creatorNickname = Member.WITHDRAWN_NICKNAME;
+        String memberNickname = Member.WITHDRAWN_NICKNAME;
         String creatorTitle = getEquippedTitleName(creator);
         Boolean creatorIsBot = creator != null && creator.isBot();
         if (creator != null && creator.getProfile() != null) {
-            creatorNickname = creator.getProfile().getNickname();
+            memberNickname = creator.getProfile().getNickname();
         }
+        String creatorNickname = authorNickname(vote, creator, memberNickname);
 
         List<VoteDetailResponse.VoteOptionDto> optionDtos = vote.getVoteOptions().stream()
                 .sorted(Comparator.comparing(VoteOption::getLabel)) // 선택지는 항상 A, B, C, D 순으로 노출
@@ -611,6 +648,7 @@ public class VoteServiceImpl implements VoteService {
         // 현재 로그인한 사용자 ID 가져오기
         // JwtTokenFilter에서 인증 시 SecurityContextHolder에 userId를 String으로 저장함
         Long currentUserId = null;
+        boolean isMine;
         try {
             if (SecurityContextHolder.getContext().getAuthentication() != null &&
                     SecurityContextHolder.getContext().getAuthentication().getName() != null &&
@@ -623,6 +661,9 @@ public class VoteServiceImpl implements VoteService {
 
 
         if (currentUserId != null) {
+            // 로그인 상태에서는 X-Anon-Id 를 보지 않는다. 탈퇴 익명화 전의 실제 member 기준으로 본인 여부를 판단한다.
+            final Long loginId = currentUserId;
+            isMine = vote.getMember() != null && vote.getMember().getId().equals(loginId);
             // 사용자의 투표 기록 조회
             Optional<MemberVoteOption> userVote = memberVoteOptionRepository.findByMemberIdAndVoteId(currentUserId, voteId);
             if (userVote.isPresent()) {
@@ -631,7 +672,10 @@ public class VoteServiceImpl implements VoteService {
             }
         } else {
             // 비로그인일 때만 X-Anon-Id 를 본다. 형식이 잘못된 헤더는 무시한다.
-            Optional<AnonymousVoteOption> anonVote = AnonymousRequestUtils.parseAnonId(anonId)
+            Optional<String> parsedAnonId = AnonymousRequestUtils.parseAnonId(anonId);
+            isMine = vote.isAnonymousAuthored()
+                    && parsedAnonId.map(id -> id.equals(vote.getAnonymousId())).orElse(false);
+            Optional<AnonymousVoteOption> anonVote = parsedAnonId
                     .flatMap(id -> anonymousVoteOptionRepository.findByAnonIdAndVoteId(id, voteId));
             if (anonVote.isPresent()) {
                 hasVoted = true;
@@ -649,6 +693,8 @@ public class VoteServiceImpl implements VoteService {
                 .totalVoteCount(vote.getTotalVoteCount())
                 .creatorNickname(creatorNickname) // 수정된 닉네임 사용
                 .isBot(creatorIsBot)
+                .anonymous(vote.isAnonymousAuthored())
+                .isMine(isMine)
                 .creatorTitle(creatorTitle)
                 .createdAt(vote.getCreatedAt())
                 .options(optionDtos)
@@ -666,39 +712,76 @@ public class VoteServiceImpl implements VoteService {
     @Override
     @Transactional
     public Long createVote(Long userId, VoteCreateRequest request) {
-        return createVote(userId, request, Map.of());
+        // AI 시드 전용: 금칙어 검사 없음
+        Member member = findActiveMember(userId);
+        Long voteId = persistVote(member, null, null, request, Map.of(), false);
+        pointService.givePoint(userId, PointType.POST_CREATE);
+        return voteId;
     }
 
     @Override
     @Transactional
     public Long createVote(Long userId, VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles) {
-        // 1. 회원 검증
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(userId)
+        Member member = findActiveMember(userId);
+        Long voteId = persistVote(member, null, null, request, optionImageFiles, true);
+        pointService.givePoint(userId, PointType.POST_CREATE);
+        return voteId;
+    }
+
+    /**
+     * 비회원 글을 저장합니다. 24시간 한도를 업로드 전에 검사하며 포인트는 지급하지 않습니다.
+     */
+    @Override
+    @Transactional
+    public Long createAnonymousVote(String anonId, String ipHash, VoteCreateRequest request,
+                                    Map<String, MultipartFile> optionImageFiles) {
+        // created_at 은 JPA auditing(JVM 기본 시간대)으로 채워지므로 같은 기준으로 컷오프를 계산한다.
+        LocalDateTime since = LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).minusHours(24);
+        if (voteRepository.countAnonymousCreatedSince(anonId, since) >= anonymousCreateProperties.getAnonDailyLimit()
+                || voteRepository.countAnonymousIpCreatedSince(ipHash, since) >= anonymousCreateProperties.getIpDailyLimit()) {
+            throw new ApiException(VoteErrorMessage.ANONYMOUS_CREATE_RATE_LIMITED.message(), HttpStatus.TOO_MANY_REQUESTS);
+        }
+        return persistVote(null, anonId, ipHash, request, optionImageFiles, true);
+    }
+
+    private Member findActiveMember(Long userId) {
+        return memberRepository.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new ApiException(MemberErrorMessage.MEMBER_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+    }
 
-
-        // **수정된 부분: 제목 길이 검증 시 .trim() 추가**
+    /**
+     * 투표·선택지·댓글 그룹을 저장합니다(제목·옵션 수·이미지 키 검증 → 금칙어 검사 → 업로드 → 저장).
+     * member 가 null 이면 비회원 글(anonymousId 필수). 포인트 지급은 호출자 몫입니다.
+     */
+    private Long persistVote(Member member, String anonymousId, String anonymousIpHash,
+                             VoteCreateRequest request, Map<String, MultipartFile> optionImageFiles,
+                             boolean checkForbiddenWords) {
         String trimmedTitle = request.getTitle() != null ? request.getTitle().trim() : null;
         if (trimmedTitle == null || trimmedTitle.isEmpty() || trimmedTitle.length() > 25) {
             throw new ApiException(VoteErrorMessage.VOTE_TITLE_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
 
-        // 2. 투표 생성 (아직 데이터베이스에 저장되지 않은 비영속 상태)
-        Vote vote = Vote.builder()
-                .title(request.getTitle())
-                .content(request.getContent())
-                .category(request.getCategory())
-                .member(member)
-                .pinType(PinType.NONE)
-                .build();
-
-        // 3. 투표 옵션 생성 및 추가 (최대 4개 옵션 제한)
         List<VoteCreateRequest.OptionRequest> options = request.getOptions();
         if (options == null || options.isEmpty() || options.size() > 4) {
             throw new ApiException(VoteErrorMessage.VOTE_OPTION_COUNT_INVALID.message(), HttpStatus.BAD_REQUEST);
         }
 
         validateOptionImageKeys(options);
+
+        // 이미지 업로드 전에 금칙어를 검사해 불필요한 업로드를 막는다.
+        if (checkForbiddenWords) {
+            forbiddenWordFilter.validate(request);
+        }
+
+        Vote vote = Vote.builder()
+                .title(request.getTitle())
+                .content(request.getContent())
+                .category(request.getCategory())
+                .member(member)
+                .anonymousId(anonymousId)
+                .anonymousIpHash(anonymousIpHash)
+                .pinType(PinType.NONE)
+                .build();
 
         VoteLabel[] labels = VoteLabel.values();
         for (int i = 0; i < options.size(); i++) {
@@ -709,25 +792,18 @@ public class VoteServiceImpl implements VoteService {
                     .imageUrl(imageUrl)
                     .label(labels[i])
                     .build();
-            vote.addVoteOption(voteOption); // Vote 엔티티에 옵션 추가
+            vote.addVoteOption(voteOption);
         }
 
-        // **수정된 부분: Vote를 먼저 저장하여 ID를 할당받은 영속 상태의 객체를 얻음**
-        Vote savedVote = voteRepository.save(vote); // 투표를 저장하고, ID가 할당된 영속 객체를 반환받음
+        Vote savedVote = voteRepository.save(vote);
 
-        // 4. CommentGroup 생성 (Vote와 1:1 관계)
-        // CommentGroup을 빌드할 때, ID가 할당된 'savedVote' 객체를 사용
         CommentGroup commentGroup = CommentGroup.builder()
-                .vote(savedVote) // 이제 'vote' 대신 'savedVote'를 사용하여 유효한 ID를 가진 Vote와 연결
+                .vote(savedVote)
                 .totalCommentCount(0)
                 .build();
+        commentGroupRepository.save(commentGroup);
 
-        commentGroupRepository.save(commentGroup); // CommentGroup 저장
-
-        // 게시물 작성 포인트 지급
-        pointService.givePoint(userId, PointType.POST_CREATE);
-
-        return savedVote.getId(); // 저장된 투표의 ID를 반환
+        return savedVote.getId();
     }
 
     private void validateOptionImageKeys(List<VoteCreateRequest.OptionRequest> options) {
@@ -794,12 +870,13 @@ public class VoteServiceImpl implements VoteService {
                     // 탈퇴(soft delete)한 작성자도 퍼지된 작성자(null)와 똑같이 "탈퇴한 사용자"로 익명화한다.
                     // (삭제 권한 canDelete는 작성자 노출이 아니므로 실제 작성자 기준을 유지한다.)
                     Member author = Member.visibleAuthorOrNull(vote.getMember());
-                    String creatorNickname = Member.WITHDRAWN_NICKNAME;
+                    String memberNickname = Member.WITHDRAWN_NICKNAME;
                     if (author != null && author.getProfile() != null) {
-                        creatorNickname = author.getProfile().getNickname();
+                        memberNickname = author.getProfile().getNickname();
                     } else if (author != null && author.getName() != null) {
-                        creatorNickname = author.getName();
+                        memberNickname = author.getName();
                     }
+                    String creatorNickname = authorNickname(vote, author, memberNickname);
 
                     List<VoteListResponse.VoteOptionListDto> optionListDtos = vote.getVoteOptions().stream()
                             .sorted(Comparator.comparing(VoteOption::getLabel)) // 선택지는 항상 A, B, C, D 순으로 노출
@@ -830,6 +907,7 @@ public class VoteServiceImpl implements VoteService {
                             .authorId(author != null ? author.getId() : null)
                             .nickname(creatorNickname)
                             .isBot(author != null && author.isBot())
+                            .anonymous(vote.isAnonymousAuthored())
                             .member_title(author != null
                                     ? equippedTitleNamesByMemberId.get(author.getId())
                                     : null)
@@ -930,6 +1008,29 @@ public class VoteServiceImpl implements VoteService {
             throw new ApiException(VoteErrorMessage.DELETE_PERMISSION_DENIED.message(), HttpStatus.FORBIDDEN);
         }
 
+        softDeleteVote(vote);
+    }
+
+    /**
+     * 비회원이 자신이 쓴 글(claim 전)을 소프트 삭제합니다. 숨김 처리된 글도 본인은 삭제할 수 있습니다.
+     */
+    @Override
+    @Transactional
+    public void deleteAnonymousVote(Long voteId, String anonId) {
+        Vote vote = voteRepository.findById(voteId)
+                .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
+
+        if (!vote.isAnonymousAuthored() || !vote.getAnonymousId().equals(anonId)) {
+            throw new ApiException(VoteErrorMessage.DELETE_PERMISSION_DENIED.message(), HttpStatus.FORBIDDEN);
+        }
+
+        softDeleteVote(vote);
+    }
+
+    /**
+     * 회원/비회원 삭제가 공유하는 소프트 삭제 후처리입니다.
+     */
+    private void softDeleteVote(Vote vote) {
         // 고정된 투표가 삭제되면 핀을 해제해, 삭제된 행이 pin_type UNIQUE 슬롯을
         // 계속 점유해 새 고정을 막는 일이 없게 한다.
         vote.unpin();
@@ -937,7 +1038,7 @@ public class VoteServiceImpl implements VoteService {
         vote.softDelete();
         voteRepository.save(vote);
         // 오늘의 밸런스로 쓰이던 게임이면 교체/예약 해제
-        dailyVoteLifecycleService.onVoteDeleted(voteId);
+        dailyVoteLifecycleService.onVoteDeleted(vote.getId());
     }
 
     @Override

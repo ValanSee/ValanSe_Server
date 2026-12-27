@@ -162,7 +162,16 @@ public class AnonymousVoteServiceImpl implements AnonymousVoteService {
             }
         }
 
-        return new AnonymousClaimResult(claimed, merged, dropped);
+        // 비회원 글 이전. anonymous_id 는 비우지 않는다(연결 근거). 포인트·랭킹은 소급하지 않는다.
+        // 이미 다른 회원이 이 anonymous_id 로 연결돼 있으면 먼저 연결된 회원 우선이라 아무것도 옮기지 않는다.
+        int votesClaimed = 0;
+        boolean linkedToOther = voteRepository.findClaimedMemberIdsByAnonymousId(anonId).stream()
+                .anyMatch(id -> !id.equals(memberId));
+        if (!linkedToOther) {
+            votesClaimed = voteRepository.assignAnonymousVotesToMember(member, anonId);
+        }
+
+        return new AnonymousClaimResult(claimed, merged, dropped, votesClaimed);
     }
 
     private Optional<Vote> findVoteForUpdate(Long voteId) {

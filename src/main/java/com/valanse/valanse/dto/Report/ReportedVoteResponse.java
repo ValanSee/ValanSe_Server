@@ -18,6 +18,7 @@ public class ReportedVoteResponse {
     private String category;
     private int totalVoteCount;
     private LocalDateTime createdAt;
+    private LocalDateTime hiddenAt;
 
     /**
      * ReportedVoteResponse 의존성을 주입하거나 객체를 초기화하는 생성자입니다.
@@ -26,6 +27,7 @@ public class ReportedVoteResponse {
         this.category = vote.getCategory().name();
         this.content = vote.getContent();
         this.createdAt = vote.getCreatedAt();
+        this.hiddenAt = vote.getHiddenAt();
         this.title = vote.getTitle();
         this.totalVoteCount = vote.getTotalVoteCount();
         this.voteId = vote.getId();

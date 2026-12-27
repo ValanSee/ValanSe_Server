@@ -21,6 +21,7 @@ import com.valanse.valanse.repository.CommentRepository;
 import com.valanse.valanse.repository.ReportRepository;
 import com.valanse.valanse.repository.ReportRepositoryCustom.ReportRepositoryCustom;
 import com.valanse.valanse.repository.VoteRepository;
+import com.valanse.valanse.service.VoteModerationService.VoteModerationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
@@ -43,6 +44,7 @@ public class ReportServiceImpl implements ReportService{
     private final CommentRepository commentRepository;
     private final ReportRepository reportRepository;
     private final ReportRepositoryCustom reportRepositoryCustom;
+    private final VoteModerationService voteModerationService;
 
     /**
      * 투표 또는 댓글 신고를 생성하고 본인/중복 신고를 차단하는 메서드입니다.
@@ -56,12 +58,15 @@ public class ReportServiceImpl implements ReportService{
     public void report(Member member, Long targetId, ReportType reportType, ReportReason reason, String content){
         validateReportRequest(reportType, reason, content);
         // ReportType 에 따라서 구분.
+        Vote reportedVote = null;
         if (reportType == ReportType.VOTE) {
-            Vote vote = voteRepository.findById(targetId)
+            // 동시 신고가 서로의 insert 를 못 보고 둘 다 기준 미만으로 세는 경합을 막으려고 글 행을 잠근다.
+            Vote vote = voteRepository.findByIdForUpdate(targetId)
                     .orElseThrow(() -> new ApiException(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message(), HttpStatus.NOT_FOUND));
             if (vote.getMember() != null && vote.getMember().getId().equals(member.getId())) {
                 throw new ApiException(ReportErrorMessage.OWN_VOTE_REPORT_NOT_ALLOWED.message(), HttpStatus.BAD_REQUEST);
             }
+            reportedVote = vote;
         }
 
         if (reportType == ReportType.COMMENT) {
@@ -86,6 +91,10 @@ public class ReportServiceImpl implements ReportService{
                 .build();
 
         saveReport(report);
+
+        if (reportedVote != null) {
+            voteModerationService.hideIfReportThresholdReached(reportedVote);
+        }
     }
 
     /**

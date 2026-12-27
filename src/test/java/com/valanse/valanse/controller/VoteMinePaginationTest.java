@@ -1,5 +1,7 @@
 package com.valanse.valanse.controller;
 
+import com.valanse.valanse.common.config.AnonymousCreateProperties;
+import com.valanse.valanse.common.util.AnonymousCreateLock;
 import com.valanse.valanse.common.util.AnonymousIpHasher;
 import com.valanse.valanse.service.AnonymousVoteService.AnonymousVoteService;
 import tools.jackson.databind.ObjectMapper;
@@ -32,7 +34,9 @@ class VoteMinePaginationTest {
                 mock(MemberService.class),
                 mock(ObjectMapper.class),
                 mock(AnonymousVoteService.class),
-                mock(AnonymousIpHasher.class)
+                mock(AnonymousIpHasher.class),
+                new AnonymousCreateProperties(),
+                new AnonymousCreateLock()
         );
         UserDetails userDetails = mock(UserDetails.class);
 
@@ -52,7 +56,9 @@ class VoteMinePaginationTest {
                 mock(MemberService.class),
                 mock(ObjectMapper.class),
                 mock(AnonymousVoteService.class),
-                mock(AnonymousIpHasher.class)
+                mock(AnonymousIpHasher.class),
+                new AnonymousCreateProperties(),
+                new AnonymousCreateLock()
         );
         UserDetails userDetails = mock(UserDetails.class);
         PagedVoteResponse response = PagedVoteResponse.builder()
@@ -84,7 +90,9 @@ class VoteMinePaginationTest {
                 mock(MemberService.class),
                 mock(ObjectMapper.class),
                 mock(AnonymousVoteService.class),
-                mock(AnonymousIpHasher.class)
+                mock(AnonymousIpHasher.class),
+                new AnonymousCreateProperties(),
+                new AnonymousCreateLock()
         );
         UserDetails userDetails = mock(UserDetails.class);
         PagedVoteResponse response = PagedVoteResponse.builder()

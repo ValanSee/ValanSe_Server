@@ -31,7 +31,8 @@ public interface DailyVoteRepository extends JpaRepository<DailyVote, LocalDate>
     List<DailyVote> findByVoteIdAndVoteDateGreaterThanEqual(Long voteId, LocalDate from);
 
     // 최근 며칠간(voteDate 기준) 실제로 선정됐던 게임들을 최신순으로 조회한다.
+    // 신고로 숨겨진 글은 삭제된 글처럼 비교 대상에서 뺀다.
     // 자동 선정 시 "최근 선정 글과 주제가 비슷한 후보 제외" 비교 대상 집합을 모으는 용도(#386).
-    @Query("select v from DailyVote dv, Vote v where dv.voteDate >= :sinceDate and dv.voteId = v.id order by dv.voteDate desc")
+    @Query("select v from DailyVote dv, Vote v where dv.voteDate >= :sinceDate and dv.voteId = v.id and v.hiddenAt is null order by dv.voteDate desc")
     List<Vote> findSelectedVotesSince(@Param("sinceDate") LocalDate sinceDate);
 }

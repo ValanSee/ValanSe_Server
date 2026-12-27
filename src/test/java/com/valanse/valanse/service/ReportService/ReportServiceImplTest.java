@@ -40,6 +40,7 @@ class ReportServiceImplTest {
 
     @Mock private ReportRepository reportRepository;
     @Mock private VoteRepository voteRepository;
+    @Mock private com.valanse.valanse.service.VoteModerationService.VoteModerationService voteModerationService;
     @Mock private CommentRepository commentRepository;
 
     // ──────────────────────────────────────────────
@@ -70,7 +71,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(any())).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.of(vote));
         when(reportRepository.existsByMemberAndReportTypeAndTargetId(any(), any(), any())).thenReturn(false);
 
         reportService.report(reporter, 1L, ReportType.VOTE);
@@ -87,7 +88,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(any())).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.of(vote));
         when(reportRepository.existsByMemberAndReportTypeAndTargetId(any(), any(), any())).thenReturn(false);
 
         reportService.report(reporter, 1L, ReportType.VOTE, ReportReason.COMMERCIAL_OR_PROMOTIONAL, "반복 광고성 게시물입니다.");
@@ -108,7 +109,7 @@ class ReportServiceImplTest {
 
         assertThat(ex.getMessage()).isEqualTo(ReportErrorMessage.REPORT_REASON_REQUIRED.message());
         verify(reportRepository, never()).save(any());
-        verify(voteRepository, never()).findById(any());
+        verify(voteRepository, never()).findByIdForUpdate(any());
         verify(commentRepository, never()).findById(any());
     }
 
@@ -122,7 +123,7 @@ class ReportServiceImplTest {
 
         assertThat(ex.getMessage()).isEqualTo(ReportErrorMessage.REPORT_TYPE_REQUIRED.message());
         verify(reportRepository, never()).save(any());
-        verify(voteRepository, never()).findById(any());
+        verify(voteRepository, never()).findByIdForUpdate(any());
         verify(commentRepository, never()).findById(any());
     }
 
@@ -133,7 +134,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(any())).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.of(vote));
         when(reportRepository.existsByMemberAndReportTypeAndTargetId(any(), any(), any())).thenReturn(false);
 
         reportService.report(reporter, 1L, ReportType.VOTE, ReportReason.FLOODING_POLITICS_OR_OTHER, "");
@@ -159,7 +160,7 @@ class ReportServiceImplTest {
 
         assertThat(ex.getMessage()).isEqualTo(ReportErrorMessage.REPORT_CONTENT_TOO_LONG.message());
         verify(reportRepository, never()).save(any());
-        verify(voteRepository, never()).findById(any());
+        verify(voteRepository, never()).findByIdForUpdate(any());
         verify(commentRepository, never()).findById(any());
     }
 
@@ -185,7 +186,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(any())).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.of(vote));
 
         ApiException ex = assertThrows(ApiException.class,
                 () -> reportService.report(writer, 1L, ReportType.VOTE));
@@ -218,7 +219,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(any())).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.of(vote));
         when(reportRepository.existsByMemberAndReportTypeAndTargetId(any(), any(), any())).thenReturn(true);
 
         ApiException ex = assertThrows(ApiException.class,
@@ -234,7 +235,7 @@ class ReportServiceImplTest {
         Member writer = Member.builder().id(2L).build();
         Vote vote = Vote.builder().member(writer).build();
 
-        when(voteRepository.findById(1L)).thenReturn(Optional.of(vote));
+        when(voteRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(vote));
         when(reportRepository.existsByMemberAndReportTypeAndTargetId(reporter, ReportType.VOTE, 1L))
                 .thenReturn(false);
         when(reportRepository.save(any(Report.class)))
@@ -294,7 +295,7 @@ class ReportServiceImplTest {
     @DisplayName("존재하지 않는 투표를 신고하면 예외가 발생한다")
     void 존재하지않는_투표_신고() {
         Member reporter = Member.builder().id(1L).build();
-        when(voteRepository.findById(any())).thenReturn(Optional.empty());
+        when(voteRepository.findByIdForUpdate(any())).thenReturn(Optional.empty());
 
         ApiException ex = assertThrows(ApiException.class, () -> reportService.report(reporter, 999L, ReportType.VOTE));
         assertThat(ex.getMessage()).isEqualTo(VoteErrorMessage.VOTE_DETAIL_NOT_FOUND.message());
