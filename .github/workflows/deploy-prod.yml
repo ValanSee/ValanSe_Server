@@ -50,7 +50,15 @@ jobs:
               print('YAML_CHECK: OK -', len(docs), 'docs')
           except Exception as e:
               print('YAML_CHECK: ERROR')
-              print(repr(e))
+              print(str(e))
+              mark = getattr(e, 'problem_mark', None)
+              if mark is not None:
+                  with open('src/main/resources/application.yml', encoding='utf-8') as f:
+                      lines = f.readlines()
+                  lo = max(0, mark.line - 2)
+                  hi = min(len(lines), mark.line + 3)
+                  for i in range(lo, hi):
+                      print(f'{i+1}:', repr(lines[i]))
               sys.exit(1)
           "
 
