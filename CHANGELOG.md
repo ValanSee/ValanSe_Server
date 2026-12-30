@@ -7,6 +7,10 @@
 
 ### Changed
 
+- 운영 DB 앱 실행 계정에서 Flyway 마이그레이션 계정 분리 (#428)
+  - `spring.flyway.user`/`password`/`url`을 `prod` 프로필에 추가해 Flyway가 앱 런타임(`spring.datasource`)과 다른 계정(`valanse_migrate_prod`)으로 접속하도록 분리.
+  - 기존 앱 실행 계정(`valanse_app`)에서 운영 스키마(`valanse`)의 `CREATE`/`ALTER` 권한을 회수해 최소 권한 원칙을 적용.
+  - 운영 배포(`deploy-prod.yml`)로 검증 완료.
 - Spring Boot 3.5.16 → **4.2.0** 프레임워크 이관 (SPEC-INFRA-406, #406)
   - Spring Boot 3.x 라인 전체가 OSS 지원 종료에 들어감에 따라 4.x로 이관. Gradle wrapper `8.13` → `9.9.4`, springdoc-openapi `2.2.0` → `3.3.0`. `build.gradle`에 `spring-boot-restclient`, `spring-boot-webmvc-test` 신규 스타터 추가.
   - **Jackson 2 → 3 마이그레이션**: `com.fasterxml.jackson.{core,databind}.*` → `tools.jackson.{core,databind}.*` 패키지 개명(`com.fasterxml.jackson.annotation.*`는 변경 없음). `JsonProcessingException` → `JacksonException`, `SerializerProvider` → `SerializationContext`로 치환. `JacksonTimeZoneConfig`, `KoreaTimeZoneSerializer`를 포함한 전체 18개 Jackson 접점 파일을 감사하여 적용(`JacksonTimeZoneConfig.java`, `KoreaTimeZoneSerializer.java`, `VoteController.java`, `VoteCreateRequest.java`, `GoogleSearchConsoleClient.java`, `NaverSearchAdKeywordClient.java` 6개 파일 수정, 나머지 12개 파일은 애너테이션 전용 import라 수정 불필요로 확인).
