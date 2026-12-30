@@ -40,29 +40,6 @@ jobs:
           perl -0pi -e 's/\$\{ADMIN_USERNAME:[^}]*\}/$ENV{ADMIN_USERNAME}/g' src/main/resources/application.yml
           perl -0pi -e 's/\$\{ADMIN_PASSWORD:[^}]*\}/$ENV{ADMIN_PASSWORD}/g' src/main/resources/application.yml
 
-      # TEMP DEBUG (#428) — application.yml YAML 파싱 에러 정확한 위치 확인용. 확인 후 제거할 것.
-      - name: "[TEMP DEBUG #428] application.yml YAML 문법 검사"
-        run: |
-          pip install --quiet pyyaml
-          python3 -c "import yaml, sys
-          try:
-              docs = list(yaml.safe_load_all(open('src/main/resources/application.yml', encoding='utf-8')))
-              print('YAML_CHECK: OK -', len(docs), 'docs')
-          except Exception as e:
-              print('YAML_CHECK: ERROR')
-              print(str(e))
-              mark = getattr(e, 'problem_mark', None)
-              if mark is not None:
-                  with open('src/main/resources/application.yml', encoding='utf-8') as f:
-                      lines = f.readlines()
-                  lo = max(0, mark.line - 3)
-                  hi = min(len(lines), mark.line + 4)
-                  for i in range(lo, hi):
-                      shape = ''.join('T' if c == '\t' else ('.' if c == ' ' else ('$' if c == '\n' else 'x')) for c in lines[i])
-                      print(f'{i+1}:', shape)
-              sys.exit(1)
-          "
-
       - name: 테스트 및 빌드
         run: ./gradlew build --build-cache
 
